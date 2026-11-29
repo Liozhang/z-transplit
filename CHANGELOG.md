@@ -1546,7 +1546,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Parse errors are classified by HTTP status code with dedicated messages;
   unified dialog helpers; batch-translation progress is throttled by step.
 
-Releases before 1.2.0 predate this changelog and are not backfilled.
+## [1.1.0] - 2026-09-29
+
+### Added
+
+- Word cards: a dictionary lookup card (entry, pronunciation and senses), a
+  recent-lookups chip row beneath it, and a word-cards tab reachable from the
+  main window's tab bar.
+- The AI engine now takes the batched path by default, retries three times
+  against the JSON envelope spec, and raises the overall output quota; the
+  default prompt gains an explicit domain-translation contract.
+
+### Fixed
+
+- Thinking-style models returning empty translations: the output quota gets a
+  2048 floor, and an empty completion retries once with the quota raised to
+  16384.
+- Findings from the full-feature real-machine test round: the tab data
+  contract, IOUtils directory compatibility, and example-sentence marker
+  stripping.
+
+### Changed
+
+- Translated attachment titles follow a uniform "Translated" convention
+  instead of a language-suffixed display name.
+
+## [1.0.0] - 2026-09-29
+
+### Added
+
+- First public release: the translation and split-screen capabilities ported
+  from leadero into a standalone Zotero 7/10 plugin — text translation with
+  its engine set, layout-preserving full-text PDF translation with
+  split-screen reading, bilingual interleave reading with a translation-only
+  mode, sentence-level read-aloud, the Zotero settings pane, and a new logo
+  and icon set. Port scope and deviations are documented in
+  `docs/port-report.md`.
+
+Releases 1.0.0 and 1.1.0 predate this changelog; their entries were
+backfilled on 2026-11-29 from the commit history and the real-machine test
+records.
 
 [1.19.0]: https://github.com/Liozhang/z-transplit/compare/v1.18.0...v1.19.0
 [1.18.0]: https://github.com/Liozhang/z-transplit/compare/v1.17.0...v1.18.0
@@ -1568,3 +1607,4 @@ Releases before 1.2.0 predate this changelog and are not backfilled.
 [1.4.0]: https://github.com/Liozhang/z-transplit/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Liozhang/z-transplit/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Liozhang/z-transplit/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/Liozhang/z-transplit/compare/v1.0.0...v1.1.0
