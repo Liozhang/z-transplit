@@ -502,15 +502,34 @@ preferences-ztransplit-pdf-scan-timeout =
     .value = 单批超时（秒）
 preferences-ztransplit-pdf-scan-models =
     .value = 模型档位
-preferences-ztransplit-pdf-scan-models-accurate =
-    .label = 完整（公式与表格）
 preferences-ztransplit-pdf-scan-models-light =
-    .label = 轻量（100MB 以内）
+    .label = 轻量（默认）· 本地 · 约 52 MB
+preferences-ztransplit-pdf-scan-models-api =
+    .label = 远程（API）· 需令牌 · 文档离机
 preferences-ztransplit-pdf-scan-models-desc =
-    「完整」用各子模型的最大档：识别文字、公式与表格，整套模型约 1.86 GB，
-    速度较慢。「轻量」把每个模型都控制在 100MB 以内，只下载三个模型、磁盘
-    合计约 53 MB，实测快约 7 倍、文字内容完全一致，但不识别公式与表格
-    （公式按普通文字行认出，表格只登记区域）。切换后对之后新开始的识别生效。
+    识别档位决定识别在哪跑、认多细。两档都完整支持扫描件，版面检测与行级
+    文字都跑；单个模型都不超过 500 MB。
+
+    「轻量」（默认）在本地跑：只下载三个模型，权重合计约 52 MB，单个最大
+    22.3 MB，内存峰值实测 1.02 GB；公式与表格按源文件原图保留，页面上看得见，
+    但不转成可搜索的结构。
+
+    「远程（API）」不下载任何模型、不占本地内存，把页面图发给下面的服务商，
+    表格与公式都转成结构化结果，速度取决于网络与服务端排队。
+
+    选远程档前请知道两件事：文档图片会离开本机，发到第三方服务器；远程服务
+    按页计免费额度，超限会失败（PaddleOCR 每用户每模型每日 3000 页）。
+
+    切换档位后，新档位的模型在下次识别时按需下载，「远程」首次运行要多等
+    一会；点「修复（重装）…」可清掉重装。
+preferences-ztransplit-pdf-scan-api-provider =
+    .value = 远程服务商
+preferences-ztransplit-pdf-scan-api-provider-paddleocr =
+    .label = PaddleOCR 官方服务
+preferences-ztransplit-pdf-scan-api-provider-mineru =
+    .label = MinerU
+preferences-ztransplit-pdf-scan-api-token =
+    .value = 访问令牌
 preferences-ztransplit-pdf-scan-timeout-desc =
     一批页面的最长识别时间，可填 30–3600，默认 1800。每批都是一个新进程，
     要先加载模型（约一两分钟）再逐页识别；兼容模式（本机不支持 oneDNN
@@ -528,9 +547,10 @@ preferences-ztransplit-pdf-scan-env =
 preferences-ztransplit-pdf-scan-env-desc =
     一键装好扫描识别所需的全部组件：解释器、识别依赖与模型，装好后自动填好上面的
     「识别侧车命令」。机器上已有合格的 Python 时直接使用它（依赖会装入那个环境），
-    没有时才下载插件分发的运行时。首次安装要下载几百 MB（识别引擎较大），可能持续
-    几分钟到十几分钟，进度显示在 Zotero 主窗口。安装失败时，这里会说明失败发生在
-    哪一步；「修复」先删掉已装的环境再重装。
+    没有时才下载插件分发的运行时。模型只下载上面「模型档位」选中的那一档：默认
+    轻量档约 52 MB，选「远程（API）」则不下载任何模型。首次安装可能持续几分钟到十几分钟，
+    进度显示在 Zotero 主窗口。安装失败时，这里会说明失败发生在哪一步；「修复」
+    先删掉已装的环境再重装，重装会下载当前档位的模型。
 preferences-ztransplit-pdf-scan-env-install =
     .label = 一键安装识别环境
 preferences-ztransplit-pdf-scan-env-installing =

@@ -492,7 +492,13 @@ describe("installSidecarEnv", () => {
       "-r",
       `${SIDECAR_DIR}\\requirements.txt`,
     ]);
-    expect(argvSets.some((a) => a[0] === SIDECAR_PY && a.includes("--selftest"))).toBe(true);
+    const selftestCall = argvSets.find(
+      (a) => a[0] === SIDECAR_PY && a.includes("--selftest"),
+    );
+    expect(selftestCall).toBeDefined();
+    // 自检按当前档位预热模型：缺省是轻量档，只该下 52 MB 的三个模型。
+    expect(selftestCall).toContain("--models");
+    expect(selftestCall![selftestCall!.indexOf("--models") + 1]).toBe("light");
 
     // 进度阶段：脚本先落地（升级后要刷新），其后解释器、依赖、自检
     expect(phases).toEqual(["script", "runtime", "dependencies", "selftest", "done"]);
@@ -505,6 +511,44 @@ describe("installSidecarEnv", () => {
     const out = await installSidecarEnv({});
     expect(out.sidecarPath).toBe(SIDECAR_PY);
     expect(new TextDecoder().decode(await fs.read(SIDECAR_PY))).toBe("# sidecar.py\n");
+  });
+
+  it("档位选「远程」时自检按远程档预热，并带上服务商与令牌", async () => {
+    (globalThis as any).Zotero.Prefs.values.set(
+      "extensions.zotero.ztransplit.pdfParser.scan.models",
+      "api",
+    );
+    (globalThis as any).Zotero.Prefs.values.set(
+      "extensions.zotero.ztransplit.pdfParser.scan.apiProvider",
+      "mineru",
+    );
+    (globalThis as any).Zotero.Prefs.values.set(
+      "extensions.zotero.ztransplit.pdfParser.scan.apiToken",
+      "tok-abc",
+    );
+    await installSidecarEnv({});
+    const argvSets = runProcess.mock.calls.map((c) => c[1] as string[]);
+    const selftestCall = argvSets.find(
+      (a) => a[0] === SIDECAR_PY && a.includes("--selftest"),
+    );
+    expect(selftestCall).toBeDefined();
+    expect(selftestCall![selftestCall!.indexOf("--models") + 1]).toBe("api");
+    expect(selftestCall![selftestCall!.indexOf("--api-provider") + 1]).toBe("mineru");
+    expect(selftestCall![selftestCall!.indexOf("--api-token") + 1]).toBe("tok-abc");
+  });
+
+  it("档位偏好写了不认得的值：按缺省档（轻量）预热，不把错值传给侧车", async () => {
+    (globalThis as any).Zotero.Prefs.values.set(
+      "extensions.zotero.ztransplit.pdfParser.scan.models",
+      "huge",
+    );
+    await installSidecarEnv({});
+    const argvSets = runProcess.mock.calls.map((c) => c[1] as string[]);
+    const selftestCall = argvSets.find(
+      (a) => a[0] === SIDECAR_PY && a.includes("--selftest"),
+    );
+    expect(selftestCall).toBeDefined();
+    expect(selftestCall![selftestCall!.indexOf("--models") + 1]).toBe("light");
   });
 
   it("自检没报推理模式（旧版侧车）：标记不记，状态查询也不显示", async () => {

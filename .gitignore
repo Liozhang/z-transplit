@@ -46,3 +46,9 @@ scripts/qa/benchmark/out/
 # Python bytecode (tools/scan-sidecar is run in place during development)
 __pycache__/
 *.pyc
+
+# 识别侧车在脚本同级建的模型缓存（侧车把 PADDLE_PDX_CACHE_HOME 指到脚本同级
+# 的 models/，见 sidecar.py 的 _model_cache_dir）。在仓库目录里就地跑一次侧车
+# 就会长出整个 official_models/——实测 1.9 GB，会把 zotero-plugin build 撑爆
+# （RangeError: Invalid string length）。真机的缓存在数据目录下，不该进仓库。
+addon/scan-sidecar/models/

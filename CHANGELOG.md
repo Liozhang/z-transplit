@@ -3,6 +3,254 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **The accurate recognition tier now names its models explicitly instead of
+  inheriting library defaults.** It previously passed an empty model table to both
+  engines, which meant "this tier uses the largest model in every sub-module" was
+  a promise the settings pane made on PaddleX's behalf — and library defaults move
+  with upstream minor releases, so a paddlex upgrade could silently change which
+  models the tier loads. Every model is now written out in the sidecar with its
+  measured size (HEAD against the model host, not quoted): PP-DocLayout_plus-L
+  124.4 MB, PP-OCRv5_server_det 84.2 MB, PP-OCRv5_server_rec 80.9 MB,
+  SLANeXt_wired 348.8 MB, RT-DETR-L wired and wireless 123.9 MB each,
+  PP-LCNet_x1_0_table_cls 6.5 MB, PP-FormulaNet_plus-L 697.6 MB,
+  PP-DocBlockLayout 123.9 MB. One choice deliberately departs from "largest":
+  line-level text uses PP-OCRv6_medium (132.7 MB, the mid tier of v6) rather than
+  the larger PP-OCRv5_server (165.1 MB, the top tier of v5), because measured
+  character error rate on historical print favours it — 0.034 against 0.048 for
+  OCRia-nano-1, 0.062 for Indra, 0.067 for Marker and 0.064 for Tesseract — while
+  v5_server has no comparable published figure. Across generations the top tier of
+  the older one can lose to the mid tier of the newer one, so that pick follows
+  measurement rather than size. The explicit table matches the previous defaults
+  exactly (checked against PP-StructureV3.yaml and PaddleOCR's own selection
+  logic), so behaviour is unchanged; both tiers' selftests were re-run. Two newer
+  and larger layout candidates — PP-DocLayoutV2 at 203.9 MB and PP-DocLayoutV3 at
+  125.9 MB — were evaluated and **not** adopted: neither is in PP-StructureV3's
+  sub-module defaults, and a mismatched label set would not raise, it would
+  silently mislabel regions, which is the one thing formula and table preservation
+  depends on. The planned A/B could not be run on this machine, so an unverified
+  model does not enter a shipped tier. The cause turned out not to be the models
+  themselves: two accurate-tier selftests had been running at once (a two-tier
+  script that had already finished its light pass at 01:34, plus a standalone one
+  started at 01:55), each needing several GB on a 15.8 GB machine, so the system
+  killed one of them after the engines built — the symptom looked exactly like
+  "the model does not fit". With only one running, the accurate-tier selftest
+  completed end to end: fourteen models built, process peak about 5.6 GB, exit
+  code 0.
+
+- **Recognition now respects a hard size limit: no single model above 500 MB.**
+  The cap removes the one model that broke it — the formula recognizer
+  PP-FormulaNet_plus-L at 693.9 MB — so the accurate tier
+  now sets `use_formula_recognition=False` and formulas are kept as the source
+  page's own pixels in both tiers. This is not a trade-off chosen for size: all
+  seven formula models in the PaddleX catalogue were measured against the model
+  host, and none under the cap reaches usable accuracy. PP-FormulaNet_plus-L
+  (693.9 MB) works but is over the cap; UniMERNet (1559.3 MB), PP-FormulaNet-L
+  (690.9 MB) and PP-FormulaNet_plus-M (588.5 MB) are also over;
+  PP-FormulaNet_plus-S (244.9 MB) emits broken LaTeX; PP-FormulaNet-S
+  (220.9 MB) reads `\int` as "V i" and `\ell` as "C e l l"; LaTeX_OCR_rec
+  (97.6 MB) crashes on real formula images across three paddle versions.
+  Outside PaddleX, Texo (71 MB) is AGPL-licensed and degenerates to `FFFF…` on
+  Chinese formulas, and mfr-1.5 (114 MB) lost to plus-L seven wins to four ties
+  in a fair re-run. **The cost is stated plainly: no tier now produces formula
+  source.** The accurate tier keeps eleven models totalling about 1150 MB with
+  the largest single one at 347.9 MB (SLANeXt_wired); what remains of its
+  advantage over light is aggregatable table structure, finer layout blocks and
+  more accurate reading order. The settings pane and both locales were updated
+  to match, including the corrected reason the light tier disables formulas
+  (no usable model under 500 MB) versus tables (no usable model under 100 MB,
+  since RT-DETR-L cell detection is 122.9 MB a copy and has no smaller tier).
+  A second limit — memory and processor load — was also requested, and
+  measurement shows only the light tier can meet it: the accurate tier bottoms
+  out at about 6.5 GB of peak memory whatever is switched off (8.20 GB fully
+  enabled, 6.65 GB without tables, 6.49 GB without tables or region detection,
+  against 1.02 GB for light), because the cost sits in the base models rather
+  than the sub-pipelines. Those figures are recorded in the development notes;
+  whether the accurate tier survives is a product decision, not an
+  implementation one.
+
+- **Scanned recognition now defaults to the light model tier, and the settings
+  pane states what each tier costs.** The tier selector already existed, but it
+  defaulted to the full tier, so a first-time install downloaded about 1.86 GB of
+  weights for a document that may contain no formula and no table. The default is
+  now light — three models, about 53 MB on disk, every model under 100 MB — and
+  the installer pre-warms only the selected tier, so one click lands 53 MB
+  instead of 1.86 GB. The selector's labels now carry the download size
+  ("Light (default) · about 53 MB", "Full (formulas and tables) · about 1.86 GB")
+  and the description states the measured performance (roughly 7× faster, the
+  same text lines with the same content), what light keeps instead of searchable
+  structure (formulas and tables stay as the source page's own pixels), and that
+  **both tiers fully support scanned pages** — layout detection and line-level
+  OCR always run; the difference is only how formulas and tables are handled.
+  Switching tiers does not reinstall: the new tier's weights download on demand
+  during the next recognition, and the previous tier's stay on disk until
+  "Repair (reinstall)…". The default is asserted in one place per layer
+  (`addon/prefs.js`, `DEFAULT_MODEL_TIER`, `MODELS_DEFAULT`) with tests on the
+  sidecar argv that the installer and each batch actually build; the tier was
+  re-verified end to end after the change — `--selftest` with no `--models` flag
+  builds exactly the three light models and reports the light tier, and
+  `--models accurate` still builds all twelve.
+
+- **A second sweep for smaller and better recognition models, this time outside
+  PaddleX, found nothing to adopt — and one number worth remembering.** The first
+  sweep exhausted PaddleX's 300 official weights; this one looked past it, at
+  equivalent models on other runtimes and at the small CPU parsers released
+  through 2026. RapidOCR is the same PP-OCRv6 small pair in ONNX with int8
+  quantization — slightly smaller, 4–5× faster on CPU, but text only, and the
+  plugin already runs paddlepaddle. DocLayout-YOLO carries an `isolate_formula`
+  class but its ONNX export measures 71.8 MB, three times the 22.7 MB layout
+  model already in use. OCRia-nano-1 is the strongest CPU table-and-layout model
+  found (30 MB of weights, 8.1M parameters, 426 ms per page on one core,
+  ParseBench-2 tables 59.5 against Indra's 47.6) but its own paper states that
+  equations on scanned pages are not recovered at all, it does no charts, and it
+  ships as an ONNX backend for LiteParse rather than a standalone program. The
+  0.8B–1.2B vision-language tier (GLM-OCR, OvisOCR2, TeleOCR, PaddleOCR-VL) is
+  genuinely more accurate — 94–97% on OmniDocBench, one model in place of twelve
+  — but lands at 1.6–2.4 GB and is markedly slower on CPU, so it fails the size
+  constraint that prompted the question. The one candidate actually run end to
+  end was Indra OCR 1.1.2, installed into an isolated virtual environment: on the
+  same six Chinese scanned pages at the same 200 dpi it finished in about 1.4
+  seconds against the light tier's 207, and its 50 lines against the light tier's
+  54 turned out to be the same 50 real lines — the light tier's four extras are
+  page numbers and garbage characters (`1`, `福`, `暐`, `∆`). What it does not
+  produce is layout blocks, and preserving formulas and tables as source pixels
+  depends entirely on the region boxes the layout model emits. Its optional math
+  model (+19 MB) was measured too and does not work: all six test formulas score
+  below the 0.9 confidence gate (0.41–0.78), and bypassing the gate yields
+  truncated `\mathrm{}` fragments. Formulas now have five independent dead ends
+  behind them. The tier structure stands.
+
+- **The one clean small formula model found outside PaddleX was measured and lost
+  on accuracy — and the first measurement of it was wrong.** Pix2Text mfr-1.5
+  (`breezedeus/pix2text-mfr-1.5`, MIT) is the only candidate that is simultaneously
+  under 100 MB per file (encoder 83.46 MB + decoder 30.54 MB = 114.0 MB, 29.75M
+  parameters), cleanly licensed, backed by its author's own evaluation on 485
+  hand-annotated real formula images, and callable standalone. It is 6.1× smaller
+  than the shipped PP-FormulaNet_plus-L and decodes roughly 10× faster (6.9 s
+  against 67.4 s for five formulas). On eleven same-image comparisons (five clean
+  layout crops plus six Chinese-and-noise stress cases) it lost seven to nil with
+  four draws: the shipped model produced semantically correct LaTeX on every clean
+  formula while mfr-1.5 degenerated on two of them, and on the Chinese cases it was
+  both more accurate and cleaner. Neither model recognizes Chinese characters
+  inside a formula, so language was not the differentiator. The first run of this
+  comparison reported the opposite result, and that run was invalid:
+  `formula_recognition.yaml` defaults `use_doc_orientation_classify` and
+  `use_doc_unwarping` to true, and the harness had switched off only layout
+  detection, so every formula crop was passed through an orientation classifier and
+  a UVDoc dewarping model before recognition — small formula crops do not survive
+  that, and the shipped model emitted pure hallucination (`\angle D O D=\angle
+  D O D=…`). PPStructureV3 explicitly disables both when it calls the formula
+  sub-pipeline; matching that reversed the conclusion. The general lesson is
+  recorded with it: benchmarking a sub-model in isolation requires checking the
+  parent pipeline's defaults, because a model's standalone behaviour can differ
+  from its in-pipeline behaviour by an order of magnitude, and the way to tell
+  whether a harness is lying is to hold a known-good path's output as the baseline.
+
+- **The accurate recognition tier is gone; a remote tier takes its place.**
+  The two constraints that prompted the change ruled the tier out completely
+  rather than trimming it: it bottoms out at about 6.5 GB of peak memory whatever
+  is switched off, because the cost sits in the base models rather than the
+  sub-pipelines, and with the largest model already at 347.9 MB against a 500 MB
+  cap there was nothing left in it to trade for the formula recognizer it had
+  lost. Shipping a tier that cannot be configured into compliance is not a
+  product decision worth making, so `--models` now takes two values: `light`
+  (the default, unchanged — three models, about 52 MB, 1.02 GB measured peak) and
+  `api`, which downloads no weights at all and runs the recognition on a hosted
+  endpoint instead. The remote tier takes two new arguments, `--api-provider`
+  (`paddleocr` or `mineru`) and `--api-token`, both surfaced as settings rows.
+  Because it loads nothing, its local footprint is a Python process and a network
+  call; the installer no longer pre-warms any weights when it is selected.
+
+- **The remote tier sends one image per page, not the PDF.** The hosted document
+  endpoint truncates a PDF longer than ten pages to its first ten, and that
+  server-side setting cannot be changed on a managed service — a 300-page scan
+  would silently come back as ten pages of recognition. Submitting per page also
+  respects the page range the user actually asked for. One page costs one
+  request: `recognize_page` asks the structure pipeline and the OCR pipeline for
+  a `predict` each, and the remote backend answers both from a single response
+  when the input image is unchanged, so the quota is not spent twice per page.
+  The response needs no translation on the way in — the endpoint documents its
+  `prunedResult` as the local `res` field with `input_path` and `page_index`
+  removed — so a thin shim (`_ApiResult` and friends) presents it in the shape
+  `recognize_page` already expects, and the recognition, grouping and JSON
+  contract code is shared verbatim between the two tiers. The remote tier also
+  runs formula recognition server-side, which the light tier cannot: it is the
+  only configuration in the plugin that produces formula source.
+
+- **MinerU is declared as a provider but deliberately not connected.** Its
+  lightweight agent endpoint needs no token and would have been the easy win,
+  but it returns Markdown only, is rate-limited by address rather than by
+  account, and caps documents at fifty pages — none of which is the problem: it
+  returns no per-region coordinates, and every downstream consumer of a
+  recognized page (the overlay mask, placing translated text back, the coverage
+  figure that decides whether a page was missed) is built on those coordinates.
+  The precise endpoint does return structured JSON, but whether each item
+  carries a usable bounding box has not been confirmed against a real response,
+  so that path raises a descriptive error instead of quietly handing back pages
+  with no coordinates. PaddleOCR is the connected provider; connecting MinerU
+  needs one real response inspected first. Both the tier selector and the
+  sidecar documentation state the two costs plainly: document images leave the
+  machine, and the free allowance is per page per day (3000 pages per user per
+  model for PaddleOCR, over which the endpoint answers 429) on an endpoint the
+  upstream describes as free for a limited time rather than free indefinitely.
+
+- The remote tier's self-test makes one real request rather than only building
+  engines, so an invalid token or an exhausted quota surfaces at install time
+  instead of on the first page of the first document.
+
+### Fixed
+
+- **Scanned formulas and tables are no longer destroyed by the light
+  recognition tier.** The renderer overlays translated text onto the loaded
+  source PDF, so a formula or table region survives untouched as long as
+  nothing is masked or drawn over it — the layout model emits those regions'
+  boxes whether or not the sub-pipelines are built, which means the 1.3 GB of
+  formula and table weights buys searchable LaTeX and aggregatable table
+  HTML, not the presence of formulas and tables at all. Two defects were
+  throwing that away. First, with formula recognition off the sidecar handed
+  the region's OCR garbage out as LaTeX (`0e−x2dx =√π/2`), which the plugin
+  recorded as a native formula — so it skipped the vision model, skipped the
+  screenshot fallback, and painted the mistranslated garbage over the
+  original. Second, the line-level OCR read the formula symbols and table
+  cells as ordinary lines; those lines matched no text block, became orphan
+  paragraphs, and were masked and translated in turn. The sidecar now emits
+  an empty LaTeX when the formula sub-pipeline is off (the plugin skips empty
+  formulas wholesale) and drops OCR lines whose centre falls inside a formula
+  or table region, recording the count in `diagnostics.warnings`. Measured on
+  a page with a title, a paragraph, two formulas, a table and a figure, both
+  tiers send identical content to translation; the full tier still returns
+  real LaTeX and table HTML, the light tier keeps the regions as source
+  pixels — with three models and 52.7 MB instead of twelve and 1.86 GB. The
+  suppression deliberately stops at formula and table regions: the first cut
+  also covered figure regions, and on a real machine a scanned slide whose
+  whole page the layout model had labelled `image` lost all eighteen of its
+  text lines, leaving the page with no translation at all.
+
+### Documentation
+
+- **Why scanned recognition has no middle size tier — measured, not assumed.**
+  With the 1.86 GB accurate tier rejected as too large, every one of the 300
+  official model weights was sized, then the table and formula candidates were
+  run head-to-head on their own pipelines (the earlier synthetic-page test never
+  reached the table branch at all, because the layout model labelled the whole
+  page `image`). Formulas have no usable small model: `PP-FormulaNet-S` at
+  223.6 MB does not merely carry tokenizer noise like the shipped
+  `PP-FormulaNet_plus-L`, it misreads the symbols themselves (`\int` as `V i`,
+  `\ell` as `C e l l`, `\frac` as `U f r a`), and the only sub-100 MB candidate,
+  `LaTeX_OCR_rec`, crashes on real formulas. Tables do have small dedicated
+  models — `SLANet_plus` at 7.6 MB reproduces `SLANeXt_wired`'s 348.8 MB output
+  exactly on regular tables, seven times faster — but it applies `colspan` to
+  header rows and invents empty cells on merged-cell tables, and the two
+  `RT-DETR-L` cell detectors (123.9 MB each) are the only tier that exists and
+  are loaded unconditionally whenever table recognition is on. The one swap
+  worth making saves 341 MB of 1859 MB and introduces a class of errors, so the
+  recorded conclusion is that recognition is a two-option trade: 1.86 GB for
+  searchable LaTeX and table HTML, or 52.7 MB for formulas and tables preserved
+  as the source page's own pixels.
+
 ## [1.22.0] - 2026-11-24
 
 ### Added
@@ -140,7 +388,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The recognition model weights now live inside the plugin's own directory
+- The recognition weights now live inside the plugin's own directory
   instead of the user's home. PaddleX caches models under
   `~/.paddlex/official_models` by default, which the plugin neither owns nor
   cleans: uninstalling the recognition environment left hundreds of

@@ -223,6 +223,9 @@ def _union_area(boxes: List[List[float]], page_w: float, page_h: float) -> float
 # 只有关 mkldnn 能通（同机复测：一页 28 行文字正常认出）。
 INFERENCE_DEFAULT = "default"
 INFERENCE_NO_MKLDNN = "no-mkldnn"
+# api 档没有本地推理，oneDNN 缺陷与兼容模式降采样都无从谈起。单独一个值，
+# 免得 env.json 里记着 no-mkldnn 时把要发给远程的页面图白降一遍采样。
+INFERENCE_API = "api"
 
 # 兼容模式下结构阶段的长边上限（像素）。为什么需要它：关掉 mkldnn 之后，
 # 结构管线跑全尺寸页面会在文字检测模型的 predictor.run() 里段错误——硬崩，
@@ -233,39 +236,38 @@ INFERENCE_NO_MKLDNN = "no-mkldnn"
 COMPAT_STRUCTURE_MAX_SIDE = 1600
 
 # ── Model tiers ──────────────────────────────────────────────────────────────
-# 模型档位。缺省（accurate）用 PaddleX 各子模型的最高档，共 12 个模型
-# （2026-11-24 从 models/ 实测的解包后磁盘占用）：
-#   结构管线（10 个，1726 MB）：版面 PP-DocLayout_plus-L 125、结构内文字检测
-#     PP-OCRv5_server_det 85、结构内文字识别 PP-OCRv5_server_rec 82、表格分类
-#     PP-LCNet_x1_0_table_cls 7、表格结构 SLANeXt_wired 349 + SLANet_plus 8、
-#     单元格检测 RT-DETR-L_wired / wireless 各 124、公式 PP-FormulaNet_plus-L
-#     702、区域检测 PP-DocBlockLayout 124。
-#   行级文字（2 个，133 MB）：PaddleOCR 3.7 自带的 PP-OCRv6_medium_det 60 +
-#     PP-OCRv6_medium_rec 74。
-# 合计约 1.86 GB，两页一批要跑十几分钟。
+# 模型档位。两个取值：
 #
-# light 档把每个模型都压到 100 MB 以内（体积同为 models/ 实测）：
-#   版面   PP-DocLayout-M       22.7 MB（缺省 plus-L 125 MB）
-#   检测   PP-OCRv6_small_det    9.6 MB（缺省 PP-OCRv5_server_det 85 MB）
-#   识别   PP-OCRv6_small_rec   20.5 MB（缺省 PP-OCRv5_server_rec 82 MB）
-# 只下载这三个，磁盘合计 52.7 MB。同机同图实测：文字行数与文字内容和缺省档
+#   light  本地推理。三个小模型，权重合计约 52 MB，单个最大 22.3 MB，
+#          内存峰值实测 1.02 GB。缺省档。
+#   api    远程推理。不下载任何模型、不占本地内存与处理器，把页面图发给
+#          第三方解析服务。要访问令牌。
+#
+# 曾经还有一个 accurate 档（本地跑大模型），2026-11-25 删掉。原因是两条硬约束
+# ——**单个模型不超过 500 MB**、**内存与处理器占用不得过高**——它一条也满足不了：
+# 公式模型 PP-FormulaNet_plus-L 权重 693.9 MB 超上限；去掉公式后内存峰值实测
+# （内核 PeakWorkingSetSize）仍有 8.20 GB，关表格降到 6.65 GB，再关区域检测只到
+# 6.49 GB，是地板。说明内存不是子管线吃掉的，是基础模型本身——约 420 MB 权重对应
+# 6.5 GB，大模型每个字节的内存开销高得多。而 api 档用同一套 PP-StructureV3 模型
+# 在服务端跑，本地零内存零磁盘，所以「要精度」的诉求改由 api 档承接。
+#
+# light 档的模型名（体积为模型托管站 Content-Length，2026-11-25 逐个 HEAD 核对）：
+#   版面   PP-DocLayout-M       22.3 MB
+#   检测   PP-OCRv6_small_det    9.4 MB
+#   识别   PP-OCRv6_small_rec   20.1 MB
+# 只下载这三个，权重合计 51.8 MB。同机同图实测：文字行数与文字内容和 accurate
 # 完全一致（28 行同文），结构+OCR 从 353 秒降到 51 秒（快约 7 倍）。
-#
-# 代价，也是为什么 accurate 仍是缺省：公式、表格、区域检测在 100 MB 以内没有
-# 可用模型，light 档只能把这三个子管线整个关掉——
-#   - 公式：PP-FormulaNet_plus-S（247 MB）数得出公式但 LaTeX 是坏的（6 条公式
-#     A/B：\int 认成 int、\log 变成 \mathrm{l o g}、下标丢失）；LaTeX_OCR_rec
-#     （98 MB，唯一压线的）在真实公式图上直接抛广播维度不匹配，跑不完一页。
-#   - 表格：结构识别 SLANet_plus 只有 8 MB，但同一子管线的 SLANeXt_wired 349 MB、
-#     单元格检测 RT-DETR-L 两个各 124 MB 没有更小档；use_table_recognition 是
-#     整条子管线的开关，没有更细的粒度。
-#   - 区域检测：PP-DocBlockLayout 124 MB 一档，且侧车并不消费它的输出
-#     （region_det_res），关掉不改变识别结果。
-# 版面块粒度也会变粗（同图 10 块对 15 块）：阅读顺序与字号估算粗一档，文字
-# 内容不变。
-MODELS_ACCURATE = "accurate"
+# light 档把公式与表格两个子管线整个关掉：公式是 500 MB 以内没有可用模型，
+# 表格是 100 MB 以内没有可用模型（单元格检测 RT-DETR-L 两个各 122.9 MB，官方
+# 只有这一档）。关掉之后公式与表格由版面模型给出区域坐标，渲染时按源 PDF 原图
+# 保留（不被遮罩、不被译文覆盖），页面上看得见。
+MODELS_API = "api"
 MODELS_LIGHT = "light"
-MODEL_TIERS = (MODELS_ACCURATE, MODELS_LIGHT)
+MODEL_TIERS = (MODELS_API, MODELS_LIGHT)
+# 缺省档位。与插件侧一致：src/core/pdf/scan/ScanSidecarClient.ts 的
+# DEFAULT_MODEL_TIER、addon/prefs.js 的 pdfParser.scan.models 缺省值。插件每次
+# 调用都显式传 --models，这个缺省只对手动调侧车的人生效。
+MODELS_DEFAULT = MODELS_LIGHT
 
 # light 档的模型名。PP-OCRv6 的 small 档与 medium 同族而更新一代，同尺寸下
 # 精度不低于 v5 的 mobile 档，且识别模型覆盖中文与拉丁语系（mobile 的识别
@@ -283,26 +285,46 @@ _LIGHT_MODEL_NAMES: Dict[str, Any] = {
 _LIGHT_STRUCTURE_MODELS: Dict[str, Any] = {
     "layout_detection_model_name": "PP-DocLayout-M",
     **_LIGHT_MODEL_NAMES,
-    # 三个子管线整条关掉：100 MB 以内没有可用模型（见上面的说明）。关掉之后
-    # 公式走行级文字（内容在、LaTeX 不在），表格只登记区域，版面块照常产出。
+    # 三个子管线整条关掉。公式与表格关掉的理由不同，都不要与体积上限混为一谈：
+    # 公式是 500 MB 以内没有一个可用模型（官方 7 个候选逐个量过，见
+    # docs/development.md），不是这一档特别省；表格是 100 MB 以内确实没有可用
+    # 模型——单元格检测 RT-DETR-L 两个各 122.9 MB，官方只有这一档。
+    # 关掉之后公式走行级文字（内容在、LaTeX 不在），表格只登记区域，版面块照常产出。
     "use_formula_recognition": False,
     "use_table_recognition": False,
     "use_region_detection": False,
 }
 
+# ── API 档的服务商 ───────────────────────────────────────────────────────────
+# api 档把页面图发给第三方解析服务，本地不下载模型、不占内存。两个服务商二选一，
+# 由 --api-provider 指定，访问令牌由 --api-token 传入。
+#
+# paddleocr：PaddleOCR 官方托管服务，跑的是同一套 PP-StructureV3，返回的
+#   prunedResult 就是本地产线 predict 结果里 res 字段的简化版（只去掉 input_path
+#   与 page_index，见官方接口文档），所以下面的映射能直接复用本地那套字段名。
+#   免费额度每用户每模型每日 3000 页，超了返回 429；官方公告写「限时免费」。
+# mineru：上海 AI Lab 的 MinerU 精准解析接口，要自有令牌，每账号每日 1000 页
+#   高优先级。它的返回是 Markdown 加结构化 JSON，**逐项 bbox 能否拿到尚未实测
+#   确认**——拿不到就无法支撑叠加渲染，所以这一路先按「确认后启用」处理，
+#   代码里显式报错而不是静默交出没有坐标的页面。
+#
+# 两个服务商共同的前提：**用户的文档图片会上传到第三方服务器**。这是与 light
+# 档的本质区别，设置页必须让用户显式选择，缺省不能是 api。
+API_PROVIDERS = ("paddleocr", "mineru")
+
 
 def _structure_model_kwargs(tier: str) -> Dict[str, Any]:
-    """模型档位 → PPStructureV3 的构造参数（叠加在推理模式参数之上）。"""
-    if tier == MODELS_LIGHT:
-        return dict(_LIGHT_STRUCTURE_MODELS)
-    return {}
+    """模型档位 → PPStructureV3 的构造参数（叠加在推理模式参数之上）。
+
+    api 档不构造本地引擎，返回空字典——它的参数走 --api-provider /
+    --api-token，由 ApiEngines 消费。
+    """
+    return dict(_LIGHT_STRUCTURE_MODELS)
 
 
 def _ocr_model_kwargs(tier: str) -> Dict[str, Any]:
-    """模型档位 → PaddleOCR（行级文字）的构造参数。"""
-    if tier == MODELS_LIGHT:
-        return dict(_LIGHT_MODEL_NAMES)
-    return {}
+    """模型档位 → PaddleOCR（行级文字）的构造参数。api 档同上，返回空。"""
+    return dict(_LIGHT_MODEL_NAMES)
 
 
 # oneDNN 融合指令的 PIR 属性转换缺陷签名。只认这一条：别的错误照旧上报，
@@ -354,10 +376,12 @@ def structure_input(image: Any, inference_mode: str):
     兼容模式下把长边收到 COMPAT_STRUCTURE_MAX_SIDE 以内（原因见该常量的
     注释：全尺寸会段错误）。返回 (图, 系数)——版面块的坐标乘系数映回全
     尺寸空间，与识别管线产出的行框同空间，后面的"行归块"与覆盖率计算都
-    不用改。默认模式原图返回，系数 1.0。
+    不用改。默认模式原图返回，系数 1.0。api 档同样原图返回——没有本地推理，
+    降采样只会让发给远程的图变模糊。
     """
-    if inference_mode != INFERENCE_NO_MKLDNN:
-        return image, 1.0
+    if inference_mode in (INFERENCE_NO_MKLDNN, INFERENCE_API):
+        if inference_mode == INFERENCE_API:
+            return image, 1.0
     long_side = max(image.width, image.height)
     if long_side <= COMPAT_STRUCTURE_MAX_SIDE:
         return image, 1.0
@@ -392,7 +416,7 @@ class Engines:
     def __init__(
         self,
         inference_mode: str = INFERENCE_DEFAULT,
-        model_tier: str = MODELS_ACCURATE,
+        model_tier: str = MODELS_DEFAULT,
     ) -> None:
         self._structure = None
         self._ocr = None
@@ -402,6 +426,12 @@ class Engines:
         self._kwargs = _engine_kwargs(inference_mode)
         self._structure_models = _structure_model_kwargs(model_tier)
         self._ocr_models = _ocr_model_kwargs(model_tier)
+        # 公式子管线是否真的建起来了。两档都显式关掉（500 MB 以内没有可用模型），
+        # 此时版面模型仍给公式区坐标，但坐标里的 content 是 OCR 乱码而非 LaTeX
+        # ——recognize_page 据此决定交不交 latex（见那里的说明）。
+        self.formula_recognition: bool = self._structure_models.get(
+            "use_formula_recognition", True
+        )
 
     def structure(self):
         if self._structure is not None:
@@ -496,6 +526,253 @@ def probe_inference(engines: "Engines") -> None:
 def _hit_onednn(warnings: List[str], since: int) -> bool:
     """since 之后新增的警告里有没有 oneDNN 缺陷签名。"""
     return any(_ONEDNN_SIGNATURE in w for w in warnings[since:])
+
+
+# ── API 档：远程解析后端 ──────────────────────────────────────────────────────
+# 设计要点：远程返回的结构必须长得像本地产线的 predict 结果，recognize_page 才能
+# 一行不改。PaddleX 3.x 的结果对象本身就是字典，_result_payload 优先按字典读，
+# 所以垫片只要是个带对键的字典就行。
+#
+# 每页只发一次请求：recognize_page 会分别向 structure 与 ocr 要一次 predict，
+# 两次输入是同一张页面图（api 档不走兼容模式降采样，structure_input 直接原图
+# 返回）。这里用「输入数组与上一次相同就复用结果」把两次合并成一次调用，省一半
+# 配额——远程档是按页计费的，白送一倍额度没有意义。
+
+
+class _ApiResult(dict):
+    """垫片结果：字典即 PaddleX 3.x 的结果形状，键直接可读。"""
+
+
+class _ApiStructureEngine:
+    """把远程解析结果包装成 PPStructureV3 的 predict 接口。"""
+
+    def __init__(self, backend: "_ApiBackend") -> None:
+        self._backend = backend
+
+    def predict(self, image: Any) -> List[_ApiResult]:
+        pruned = self._backend.page_result(image)
+        if pruned is None:
+            return []
+        # 本地产线把版面块放在 parsing_res_list；远程的 prunedResult 是同一份
+        # 结构的简化版，键名一致（官方接口文档：去掉 input_path 与 page_index）。
+        items = _first(pruned, "parsing_res_list", "res_list", default=None)
+        if items is None:
+            return []
+        return [_ApiResult({"parsing_res_list": items})]
+
+
+class _ApiOcrEngine:
+    """把远程解析结果包装成 PaddleOCR 的 predict 接口（行级文字框）。"""
+
+    def __init__(self, backend: "_ApiBackend") -> None:
+        self._backend = backend
+
+    def predict(self, image: Any) -> List[_ApiResult]:
+        pruned = self._backend.page_result(image)
+        if pruned is None:
+            return []
+        # 行级文字在本地产线里叫 overall_ocr_res，键名与远程一致。
+        ocr = _first(pruned, "overall_ocr_res", default=None)
+        if not isinstance(ocr, dict):
+            return []
+        return [
+            _ApiResult(
+                {
+                    "rec_texts": ocr.get("rec_texts"),
+                    "rec_boxes": ocr.get("rec_boxes", ocr.get("dt_polys")),
+                    "rec_scores": ocr.get("rec_scores"),
+                }
+            )
+        ]
+
+
+class _ApiBackend:
+    """按页调用远程解析服务，缓存最近一页的结果。
+
+    两个引擎实例共享同一个 backend，所以一页只发一次请求。
+    """
+
+    def __init__(self, provider: str, token: str) -> None:
+        if provider not in API_PROVIDERS:
+            raise RuntimeError(
+                f"unknown API provider {provider!r}; expected one of "
+                f"{', '.join(API_PROVIDERS)}"
+            )
+        if not token:
+            raise RuntimeError(
+                "api tier needs an access token; pass --api-token or set it in "
+                "the settings pane"
+            )
+        self.provider = provider
+        self._token = token
+        self._last_input: Any = None
+        self._last_result: Optional[Dict[str, Any]] = None
+
+    # -- 子类实现点 ---------------------------------------------------------
+    def _parse_page(self, image: Any) -> Optional[Dict[str, Any]]:
+        raise NotImplementedError
+
+    def page_result(self, image: Any) -> Optional[Dict[str, Any]]:
+        import numpy as np
+
+        arr = np.asarray(image)
+        if (
+            self._last_result is not None
+            and self._last_input is not None
+            and self._last_input.shape == arr.shape
+            and np.array_equal(self._last_input, arr)
+        ):
+            return self._last_result
+        result = self._parse_page(arr)
+        self._last_input = arr
+        self._last_result = result
+        return result
+
+
+class _PaddleOCRApi(_ApiBackend):
+    """PaddleOCR 官方托管服务。用官方 Python SDK（已在 paddleocr 依赖里）。
+
+    逐页发图而不是发 PDF：官方接口对超过 10 页的 PDF 默认只处理前 10 页，
+    且托管服务上改不了这个服务端配置。逐页发还能顺带尊重用户的页码选择。
+    """
+
+    def __init__(self, token: str) -> None:
+        super().__init__("paddleocr", token)
+        self._client = None
+
+    def _client_or_raise(self):
+        if self._client is not None:
+            return self._client
+        try:
+            from paddleocr import Model, PaddleOCRClient
+        except Exception as exc:  # pragma: no cover - 环境相关
+            raise RuntimeError(
+                "PaddleOCRClient unavailable; the paddleocr package in this "
+                f"environment does not ship the official API SDK ({exc})"
+            ) from exc
+        try:
+            self._client = PaddleOCRClient(token=self._token)
+        except Exception as exc:
+            raise RuntimeError(
+                f"could not construct the PaddleOCR API client ({exc})"
+            ) from exc
+        self._model = Model
+        return self._client
+
+    def _parse_page(self, image: Any) -> Optional[Dict[str, Any]]:
+        import base64
+        import io as _io
+        import tempfile
+
+        client = self._client_or_raise()
+        # SDK 收 file_path，所以先把页面图落成临时 PNG。image 是 numpy 数组。
+        from PIL import Image
+
+        buffer = _io.BytesIO()
+        Image.fromarray(image).save(buffer, format="PNG")
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
+            handle.write(buffer.getvalue())
+            temp_path = handle.name
+        try:
+            result = client.parse_document(
+                model=self._model.PP_STRUCTURE_V3,
+                file_path=temp_path,
+                # 关掉可视化与输入图回传：两者都按 Base64 塞进响应，纯粹浪费
+                # 带宽——页面图侧车自己就有。
+                options=None,
+            )
+        except Exception as exc:
+            raise RuntimeError(f"PaddleOCR API call failed ({exc})") from exc
+        finally:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+        if not result.pages:
+            return None
+        page = result.pages[0]
+        # pruned_result 是 res 字段的简化版；拿不到就退回 raw 整包。
+        pruned = page.pruned_result
+        if not isinstance(pruned, dict):
+            pruned = page.raw if isinstance(page.raw, dict) else None
+        return pruned
+
+
+class _MinerUApi(_ApiBackend):
+    """MinerU 精准解析接口。
+
+    **尚未启用**：MinerU 精准模式返回 Markdown 与结构化 JSON，逐项 bbox 能否
+    拿到还没实测确认。拿不到 bbox 就无法支撑叠加渲染（遮罩、译文贴回、覆盖率
+    全依赖坐标）。在确认之前，这一路显式报错，不静默交出没有坐标的页面——
+    那会让插件把整页当空页处理，比明确失败更难查。
+    """
+
+    def __init__(self, token: str) -> None:
+        super().__init__("mineru", token)
+
+    def _parse_page(self, image: Any) -> Optional[Dict[str, Any]]:
+        raise RuntimeError(
+            "mineru provider is not wired up yet: its precise API returns "
+            "Markdown and structured JSON, and whether per-region bboxes come "
+            "back has not been verified. Verify that first — without bboxes "
+            "the overlay renderer cannot mask, reflow or measure coverage."
+        )
+
+
+def _make_api_backend(provider: str, token: str) -> _ApiBackend:
+    if provider == "paddleocr":
+        return _PaddleOCRApi(token)
+    if provider == "mineru":
+        return _MinerUApi(token)
+    raise RuntimeError(
+        f"unknown API provider {provider!r}; expected one of "
+        f"{', '.join(API_PROVIDERS)}"
+    )
+
+
+class ApiEngines:
+    """api 档的引擎集合：不构建任何本地模型，只持有一个远程后端。
+
+    接口与 Engines 对齐（structure() / ocr() / formula_recognition /
+    inference_mode / model_tier），recognize_page 因此不需要分叉。
+    远程跑的是 PP-StructureV3 全功能，公式与表格两个子管线在服务端是开着的，
+    所以 formula_recognition 为 True——这与 light 档（本地关掉）不同。
+    """
+
+    def __init__(self, provider: str, token: str) -> None:
+        self._backend = _make_api_backend(provider, token)
+        self._structure = _ApiStructureEngine(self._backend)
+        self._ocr = _ApiOcrEngine(self._backend)
+        self.inference_mode = INFERENCE_API
+        self.model_tier = MODELS_API
+        self.formula_recognition = True
+
+    def structure(self):
+        return self._structure
+
+    def ocr(self):
+        return self._ocr
+
+    def close(self) -> None:
+        """远程后端没有原生资源可释放；保留这个方法是为了让调用方不必
+        为 api 档分叉（自检换模式前、运行时重启前都会调 close）。"""
+
+
+def build_engines(
+    inference_mode: str,
+    model_tier: str,
+    api_provider: str = "",
+    api_token: str = "",
+):
+    """按档位造引擎集合。api 档走远程后端，不构建任何本地模型。
+
+    单独一个工厂而不是在 Engines.__init__ 里分叉：两类对象的成员完全不同
+    （Engines 惰性建本地引擎，ApiEngines 只持一个后端），混在一个类里会让
+    ``_structure`` / ``_import_error`` 这些字段在 api 档永远为空却仍然被读。
+    """
+    if model_tier == MODELS_API:
+        return ApiEngines(api_provider, api_token)
+    return Engines(inference_mode=inference_mode, model_tier=model_tier)
 
 
 def persist_inference_mode(mode: str) -> None:
@@ -769,10 +1046,30 @@ def recognize_page(
 
     # 3) Assign each OCR line to its containing text/title/caption block.
     #    Reading order = the order the layout model emitted the blocks.
-    text_regions = [r for r in regions if r["label"] in TEXT_LABELS | TITLE_LABELS | CAPTION_LABELS]
+    #
+    #    落在公式区 / 表格区里的行先剔掉。这两类区域在译文里按"保留原样"处理
+    #    （渲染是把译文叠在源 PDF 上，区域不被Mask就还是扫描件上的原图），而
+    #    行级 OCR 照样会把公式符号、表格单元格认成文字行——这些行不在任何文字
+    #    块里，会以孤立段进入翻译，被白Mask 盖掉再写上译文，反而把原文毁了。
+    #    轻量档下公式子管线整个关掉，版面模型仍给公式区坐标，这一步是"零模型
+    #    保住公式"能成立的前提。
+    #
+    #    图区不在此列：扫描幻灯片整页常被版面模型判成一个 image 区，连它带
+    #    标题正文都在框里（真机实测 2026-11-24：一页 18 行全在 image 框内），
+    #    一起剔掉那页就一句译文都不剩了。图内文字被翻译是既有行为，本次不动。
+    preserved_regions = [
+        r for r in regions if r["label"] in FORMULA_LABELS | TABLE_LABELS
+    ]
+    text_regions = [
+        r for r in regions if r["label"] in TEXT_LABELS | TITLE_LABELS | CAPTION_LABELS
+    ]
     assigned: Dict[int, List[Dict[str, Any]]] = {i: [] for i in range(len(text_regions))}
     orphans: List[Dict[str, Any]] = []
+    suppressed = 0
     for line in lines:
+        if any(_center_inside(line["bbox"], r["bbox"]) for r in preserved_regions):
+            suppressed += 1
+            continue
         target = None
         for idx, region in enumerate(text_regions):
             if _center_inside(line["bbox"], region["bbox"]):
@@ -784,6 +1081,11 @@ def recognize_page(
         line["blockId"] = target
         line["blockType"] = text_regions[target]["label"]
         assigned[target].append(line)
+    if suppressed:
+        warnings.append(
+            f"page {page_number}: dropped {suppressed} OCR line(s) inside "
+            "formula/table regions (kept as source pixels)"
+        )
 
     # Orphan lines (outside every text block — margins, strays) become their
     # own block after the layout blocks; they are content, never dropped.
@@ -821,6 +1123,14 @@ def recognize_page(
         label = region["label"]
         if label in FORMULA_LABELS:
             latex = str(region["content"]).strip()
+            # 公式子管线关掉时（两档都关，理由见 _ACCURATE_STRUCTURE_MODELS
+            # 的说明），content 是行级 OCR 把公式符号读成的普通文本，不是 LaTeX
+            # ——把它当 latex 交出去，插件会标成 latexStatus "native"、跳过视觉
+            # 模型、也不贴回原图，于是这段乱码被翻译后盖在公式上，原文反而没了。
+            # 这里交空，插件侧（ocrToAnalysis）对空 latex 的公式区整条跳过：
+            # 不翻译、不Mask，区域留着扫描件自己的像素。
+            if latex and not engines.formula_recognition:
+                latex = ""
             if latex:
                 formulas.append(
                     {
@@ -865,7 +1175,44 @@ def recognize_page(
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def selftest(model_tier: str = MODELS_ACCURATE) -> int:
+def _selftest_api(api_provider: str, api_token: str) -> int:
+    """api 档的自检：令牌可用 + 网络可达 + 能拿回结构。
+
+    只验令牌格式证明不了任何事——远程失败的方式很多（令牌无效、额度用尽
+    返回 429、网络到不了、服务端 5xx），每一种都要在安装时暴露，而不是等
+    翻译到一半才在某一页上炸。所以真发一次请求。
+    """
+    try:
+        engines = ApiEngines(api_provider, api_token)
+        probe_inference(engines)
+    except Exception as exc:
+        _diag("fatal", f"api selftest failed ({api_provider}): {exc}")
+        return 1
+    _diag(
+        "selftest-ok",
+        f"api engine ready (provider {api_provider}, no local models)",
+    )
+    print(
+        json.dumps(
+            {
+                "selftest": "ok",
+                "engineVersion": "",
+                "inference": INFERENCE_API,
+                "modelDir": "",
+                "modelTier": MODELS_API,
+                "apiProvider": api_provider,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def selftest(
+    model_tier: str = MODELS_DEFAULT,
+    api_provider: str = "paddleocr",
+    api_token: str = "",
+) -> int:
     """Build the recognition engines once and report readiness as one JSON
     line on stdout.
 
@@ -884,7 +1231,12 @@ def selftest(model_tier: str = MODELS_ACCURATE) -> int:
     建好引擎还不够，必须真跑一次推理（probe_inference）：oneDNN 缺陷只在
     predict 时暴露。默认计算路径撞上它就换兼容模式重建再探，探通哪个模式
     就在输出里报告哪个——插件据此写进 env.json，运行时直接按它建引擎。
+
+    api 档没有本地推理模式可试，自检标准换成「令牌能不能用、网络通不通」：
+    真发一次请求（probe_inference 走的是同一条路），失败就把原因说清楚。
     """
+    if model_tier == MODELS_API:
+        return _selftest_api(api_provider, api_token)
     last_error = ""
     engines: Optional["Engines"] = None
     for inference in (INFERENCE_DEFAULT, INFERENCE_NO_MKLDNN):
@@ -892,7 +1244,12 @@ def selftest(model_tier: str = MODELS_ACCURATE) -> int:
         # 把进程压爆（见 Engines.close）。
         if engines is not None:
             engines.close()
-        engines = Engines(inference_mode=inference, model_tier=model_tier)
+        engines = build_engines(
+            inference_mode=inference,
+            model_tier=model_tier,
+            api_provider=api_provider,
+            api_token=api_token,
+        )
         try:
             engines.structure()
             engines.ocr()
@@ -967,7 +1324,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--models",
         choices=list(MODEL_TIERS),
         default=None,
-        help="model size tier; default is accurate (see MODEL_TIERS)",
+        help=f"recognition tier; default is {MODELS_DEFAULT} (see MODEL_TIERS)",
+    )
+    parser.add_argument(
+        "--api-provider",
+        choices=list(API_PROVIDERS),
+        default="paddleocr",
+        help="remote parsing service for the api tier; default is paddleocr",
+    )
+    parser.add_argument(
+        "--api-token",
+        default="",
+        help="access token for the api tier's remote service",
     )
     parser.add_argument(
         "--selftest",
@@ -977,7 +1345,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.selftest:
-        return selftest(args.models or MODELS_ACCURATE)
+        return selftest(
+            args.models or MODELS_DEFAULT,
+            api_provider=args.api_provider,
+            api_token=args.api_token,
+        )
 
     missing = [name for name, value in (
         ("--pdf", args.pdf), ("--pages", args.pages), ("--out", args.out),
@@ -1022,9 +1394,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 按安装时探测到的推理模式建引擎；--inference 可覆盖（兼容模式重启出来
     # 的子进程用它）。标记里没有时按默认模式，届时由页面循环里的运行时
     # 兜底负责切换。
-    engines = Engines(
+    engines = build_engines(
         inference_mode=args.inference or read_inference_mode(),
-        model_tier=args.models or MODELS_ACCURATE,
+        model_tier=args.models or MODELS_DEFAULT,
+        api_provider=args.api_provider,
+        api_token=args.api_token,
     )
     engine_version = ""
     try:

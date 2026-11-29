@@ -20,7 +20,11 @@ vi.mock("../../../../../src/core/pdf/OpenDataLoaderPdfClient", () => ({
   removePath: h.removePath,
 }));
 
-import { runSidecarBatch, sidecarConcurrencyInUse } from "../../../../../src/core/pdf/scan/ScanSidecarClient";
+import {
+  runSidecarBatch,
+  sidecarConcurrencyInUse,
+  DEFAULT_MODEL_TIER,
+} from "../../../../../src/core/pdf/scan/ScanSidecarClient";
 
 const VALID_BATCH = JSON.stringify({
   pages: [
@@ -129,10 +133,41 @@ describe("runSidecarBatch", () => {
       "--dpi",
       "300",
       "--models",
-      "accurate",
+      "light",
+      "--api-provider",
+      "paddleocr",
+      "--api-token",
+      "",
     ]);
     expect(timeout).toBe(1234);
     expect(signal).toBe(controller.signal);
+  });
+
+  it("api 档：argv 带 --models api、服务商与令牌", async () => {
+    h.runProcess.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+    h.readFile.mockResolvedValue(VALID_BATCH);
+    await runSidecarBatch({
+      pdfPath: "x.pdf",
+      pages: [1],
+      argv: ARGV,
+      modelTier: "api",
+      apiProvider: "mineru",
+      apiToken: "tok-123",
+    });
+    const args = h.runProcess.mock.calls[0][1] as string[];
+    expect(args[args.indexOf("--models") + 1]).toBe("api");
+    expect(args[args.indexOf("--api-provider") + 1]).toBe("mineru");
+    expect(args[args.indexOf("--api-token") + 1]).toBe("tok-123");
+  });
+
+  it("模型档位缺省是 light：偏好没写时 argv 带 --models light", async () => {
+    h.runProcess.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "", timedOut: false });
+    h.readFile.mockResolvedValue(VALID_BATCH);
+    await runSidecarBatch({ pdfPath: "x.pdf", pages: [1], argv: ARGV });
+    const [, args] = h.runProcess.mock.calls[0];
+    const at = (args as string[]).indexOf("--models");
+    expect(at).toBeGreaterThan(0);
+    expect((args as string[])[at + 1]).toBe(DEFAULT_MODEL_TIER);
   });
 
   it("模型档位透传：注入 light 时 argv 带 --models light", async () => {

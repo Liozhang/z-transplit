@@ -595,18 +595,41 @@ preferences-ztransplit-pdf-scan-timeout =
     .value = Per-batch timeout (seconds)
 preferences-ztransplit-pdf-scan-models =
     .value = Model tier
-preferences-ztransplit-pdf-scan-models-accurate =
-    .label = Full (formulas and tables)
 preferences-ztransplit-pdf-scan-models-light =
-    .label = Light (under 100 MB each)
+    .label = Light (default) · local · about 52 MB
+preferences-ztransplit-pdf-scan-models-api =
+    .label = Remote (API) · needs token · documents leave the machine
 preferences-ztransplit-pdf-scan-models-desc =
-    "Full" uses the largest tier of every sub-model: it recognizes text,
-    formulas and tables, needs about 1.86 GB of weights and is the slower
-    option. "Light" keeps every model under 100 MB — three models, about
-    53 MB on disk, measured roughly 7× faster with identical text output —
-    but does not recognize formulas or tables (formulas come back as ordinary
-    text lines, tables are recorded as regions only). The change applies to
-    recognition runs started afterwards.
+    The recognition tier decides where recognition runs and how finely pages
+    are recognized. Both tiers fully support scanned pages, and layout
+    detection plus line-level OCR always run. No single model exceeds 500 MB.
+
+    "Light" (default) runs locally: three models, about 52 MB of weights with
+    the largest single one at 22.3 MB, and a measured memory peak of 1.02 GB.
+    Formulas and tables are kept as the source page's own pixels: visible on
+    the page, but not turned into searchable structure.
+
+    "Remote (API)" downloads no models and uses no local memory. It sends page
+    images to the provider chosen below, and both tables and formulas come
+    back as structured results. Speed depends on the network and server
+    queueing.
+
+    Two things to know before picking the remote tier: document images leave
+    the machine and go to a third party; and the remote services meter a free
+    daily page quota, so exceeding it fails the run (PaddleOCR allows 3000
+    pages per user per model per day).
+
+    After switching tiers, the new tier's weights download on demand during
+    the next recognition, so "Remote" takes longer on its first run. Use
+    "Repair (reinstall)…" to clear and reinstall.
+preferences-ztransplit-pdf-scan-api-provider =
+    .value = Remote provider
+preferences-ztransplit-pdf-scan-api-provider-paddleocr =
+    .label = PaddleOCR official service
+preferences-ztransplit-pdf-scan-api-provider-mineru =
+    .label = MinerU
+preferences-ztransplit-pdf-scan-api-token =
+    .value = Access token
 preferences-ztransplit-pdf-scan-timeout-desc =
     The longest one batch may take; accepts 30–3600, default 1800. Every batch
     is a fresh process that loads the models first (a minute or two) and then
@@ -632,10 +655,13 @@ preferences-ztransplit-pdf-scan-env-desc =
     "recognition sidecar command" above for you. A Python already on this machine
     is used directly when it qualifies (the dependencies are installed into that
     environment); only when there is none does the plugin download its own
-    runtime. The first install downloads a few hundred MB (the recognition engine
-    is large) and may take several to a dozen minutes; progress shows in the
+    runtime. Only the models of the tier selected under "Model tier" are
+    downloaded: about 52 MB for the default light tier, and none at all for "Remote
+    (API)".
+    The first install may take several to a dozen minutes; progress shows in the
     Zotero main window. If it fails, this line says which step failed; "Repair"
-    deletes the installed environment first and then reinstalls it.
+    deletes the installed environment first and then reinstalls it, downloading
+    the currently selected tier's models.
 preferences-ztransplit-pdf-scan-env-install =
     .label = Install the recognition environment
 preferences-ztransplit-pdf-scan-env-installing =

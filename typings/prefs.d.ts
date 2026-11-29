@@ -48,6 +48,8 @@ declare namespace _ZoteroTypes {
       "pdfParser.scan.batchSize": number;
       "pdfParser.scan.timeout": number;
       "pdfParser.scan.models": string;
+      "pdfParser.scan.apiProvider": string;
+      "pdfParser.scan.apiToken": string;
       "translate.cache.enabled": boolean;
       "translate.cache.maxSizeMB": number;
       "reader.bilingual.defaultMode": string;

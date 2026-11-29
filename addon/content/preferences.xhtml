@@ -1397,23 +1397,64 @@
         >
           <menupopup>
             <menuitem
-              value="accurate"
-              label="完整（公式与表格）"
-              data-l10n-id="preferences-ztransplit-pdf-scan-models-accurate"
+              value="light"
+              label="轻量（默认）· 本地 · 约 52 MB"
+              data-l10n-id="preferences-ztransplit-pdf-scan-models-light"
             />
             <menuitem
-              value="light"
-              label="轻量（100MB 以内）"
-              data-l10n-id="preferences-ztransplit-pdf-scan-models-light"
+              value="api"
+              label="远程（API）· 需令牌 · 文档离机"
+              data-l10n-id="preferences-ztransplit-pdf-scan-models-api"
             />
           </menupopup>
         </menulist>
+      </hbox>
+
+      <!-- 远程服务商与访问令牌：只对「远程（API）」档有意义，选轻量档时侧车
+           忽略这两个参数。令牌按偏好明文存放——Zotero 的偏好系统就是这样，
+           不额外做加密，但在文案里说明它的作用范围。 -->
+      <hbox class="ztransplit-row" align="center">
+        <label
+          value="远程服务商"
+          control="ztransplit-pref-scan-api-provider"
+          data-l10n-id="preferences-ztransplit-pdf-scan-api-provider"
+        />
+        <menulist
+          id="ztransplit-pref-scan-api-provider"
+          native="true"
+          preference="extensions.zotero.ztransplit.pdfParser.scan.apiProvider"
+        >
+          <menupopup>
+            <menuitem
+              value="paddleocr"
+              label="PaddleOCR 官方服务"
+              data-l10n-id="preferences-ztransplit-pdf-scan-api-provider-paddleocr"
+            />
+            <menuitem
+              value="mineru"
+              label="MinerU"
+              data-l10n-id="preferences-ztransplit-pdf-scan-api-provider-mineru"
+            />
+          </menupopup>
+        </menulist>
+      </hbox>
+      <hbox class="ztransplit-row" align="center">
+        <label
+          value="访问令牌"
+          control="ztransplit-pref-scan-api-token"
+          data-l10n-id="preferences-ztransplit-pdf-scan-api-token"
+        />
+        <textbox
+          id="ztransplit-pref-scan-api-token"
+          class="ztransplit-token"
+          preference="extensions.zotero.ztransplit.pdfParser.scan.apiToken"
+        />
       </hbox>
       <vbox>
         <description
           class="ztransplit-desc"
           data-l10n-id="preferences-ztransplit-pdf-scan-models-desc"
-        >「完整」用各子模型的最大档：识别文字、公式与表格，整套模型约 1.86 GB，速度较慢。「轻量」把每个模型都控制在 100MB 以内，只下载三个模型、磁盘合计约 53 MB，实测快约 7 倍、文字内容完全一致，但不识别公式与表格（公式按普通文字行认出，表格只登记区域）。切换后对之后新开始的识别生效。</description>
+        >识别档位决定识别在哪跑、认多细。两档都完整支持扫描件，版面检测与行级文字都跑；单个模型都不超过 500 MB。「轻量」（默认）在本地跑：只下载三个模型，权重合计约 52 MB，单个最大 22.3 MB，内存峰值实测 1.02 GB；公式与表格按源文件原图保留，页面上看得见，但不转成可搜索的结构。「远程（API）」不下载任何模型、不占本地内存，把页面图发给上面的服务商，表格与公式都转成结构化结果，速度取决于网络与服务端排队。选远程档前请知道两件事：文档图片会离开本机发到第三方服务器；远程服务按页计免费额度，超限会失败（PaddleOCR 每用户每模型每日 3000 页）。切换档位后，新档位的模型在下次识别时按需下载，「远程」首次运行要多等一会；点「修复（重装）…」可清掉重装。</description>
       </vbox>
 
       <!-- 识别运行时（侧车用的 Python）：按平台自动下载，字节过 SHA-256
@@ -1474,7 +1515,7 @@
         <description
           class="ztransplit-desc"
           data-l10n-id="preferences-ztransplit-pdf-scan-env-desc"
-        >一键装好扫描识别所需的全部组件：解释器、识别依赖与模型，装好后自动填好上面的「识别侧车命令」。机器上已有合格的 Python 时直接使用它（依赖会装入那个环境），没有时才下载插件分发的运行时。首次安装要下载几百 MB（识别引擎较大），可能持续几分钟到十几分钟，进度显示在 Zotero 主窗口。安装失败时，这里会说明失败发生在哪一步；「修复」先删掉已装的环境再重装。</description>
+        >一键装好扫描识别所需的全部组件：解释器、识别依赖与模型，装好后自动填好上面的「识别侧车命令」。机器上已有合格的 Python 时直接使用它（依赖会装入那个环境），没有时才下载插件分发的运行时。模型只下载上面「模型档位」选中的那一档：默认轻量档约 52 MB，选「远程（API）」则不下载任何模型。首次安装可能持续几分钟到十几分钟，进度显示在 Zotero 主窗口。安装失败时，这里会说明失败发生在哪一步；「修复」先删掉已装的环境再重装，重装会下载当前档位的模型。</description>
       </vbox>
     </groupbox>
   </vbox>

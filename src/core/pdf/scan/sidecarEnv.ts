@@ -53,20 +53,43 @@ import {
   type PythonInstallProgress,
   type PythonSource,
 } from "./pythonRuntime";
-import { SCAN_MODEL_TIERS } from "./ScanSidecarClient";
+import {
+  DEFAULT_API_PROVIDER,
+  DEFAULT_MODEL_TIER,
+  SCAN_API_PROVIDERS,
+  SCAN_MODEL_TIERS,
+} from "./ScanSidecarClient";
 
 /** 侧车命令偏好键（addon/prefs.js 声明）。 */
 const SIDECAR_PATH_PREF = "pdfParser.scan.sidecarPath";
 /** 模型档位偏好键（addon/prefs.js 声明）。 */
 const SIDECAR_MODELS_PREF = "pdfParser.scan.models";
+const SIDECAR_API_PROVIDER_PREF = "pdfParser.scan.apiProvider";
+const SIDECAR_API_TOKEN_PREF = "pdfParser.scan.apiToken";
 
 /**
  * 当前模型档位。安装阶段的自检按它预热模型，运行阶段由 ScanSidecarClient
- * 拼进侧车 argv——两处读同一个偏好，档位才不会割裂。
+ * 拼进侧车 argv——两处读同一个偏好，档位才不会割裂。偏好没写或写了不认得的
+ * 值时按缺省档（轻量档）。
  */
 function scanModelTier(): string {
   const raw = String(getPref(SIDECAR_MODELS_PREF) || "").trim();
-  return (SCAN_MODEL_TIERS as readonly string[]).includes(raw) ? raw : "accurate";
+  return (SCAN_MODEL_TIERS as readonly string[]).includes(raw)
+    ? raw
+    : DEFAULT_MODEL_TIER;
+}
+
+/** api 档的服务商名：不认得就回退缺省值，不把错值传给侧车。 */
+function scanApiProvider(): string {
+  const raw = String(getPref(SIDECAR_API_PROVIDER_PREF) || "").trim();
+  return (SCAN_API_PROVIDERS as readonly string[]).includes(raw)
+    ? raw
+    : DEFAULT_API_PROVIDER;
+}
+
+/** api 档的访问令牌；light 档下为空字符串。 */
+function scanApiToken(): string {
+  return String(getPref(SIDECAR_API_TOKEN_PREF) || "").trim();
 }
 
 /** 数据目录下的侧车安装目录（脚本与安装标记都在这）。 */
@@ -442,12 +465,23 @@ export async function installSidecarEnv(opts: {
 
   // 5) 自检：构建引擎并预热模型。失败说明环境装好了但跑不起来（架构不符、
   //    模型下载被拦），必须在这一步暴露，而不是等翻译到一半。
-  //    按当前模型档位预热：轻量档只该下 53 MB 的模型，让完整档的 1.3 GB
+  //    按当前模型档位预热：轻量档只该下 52 MB 的模型，让完整档的 1.15 GB
   //    白下一遍再让用户切档，是最没必要的一笔下载。
   emit(70, "selftest");
   const probe = await runProcess(
     pythonPath,
-    [sidecarPath, "--selftest", "--models", scanModelTier()],
+    [
+      sidecarPath,
+      "--selftest",
+      "--models",
+      scanModelTier(),
+      // api 档要服务商与令牌才能自检（自检会真发一次请求验令牌）。light 档
+      // 一并传，侧车对 light 档忽略这两个参数。
+      "--api-provider",
+      scanApiProvider(),
+      "--api-token",
+      scanApiToken(),
+    ],
     SELFTEST_TIMEOUT_MS,
     opts.signal,
     { jvmEncodingArgs: false },

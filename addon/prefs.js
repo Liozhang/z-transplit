@@ -131,15 +131,21 @@ pref("extensions.zotero.ztransplit.pdfParser.originalTextRemoval.enabled", true)
 // 本地 OCR 侧车识别。sidecarPath 是完整命令行（带空格的路径要加引号），
 // 留空表示未配置——这些页保持原文，不会静默丢弃。dpi / batchSize / timeout
 // 在读取时钳制到合法范围（72–600 / 1–200 / 30–3600），非法值回退默认值。
-// models 是模型档位：accurate（缺省，全功能，整套约 1.86 GB）或 light（每个
-// 模型 100MB 以内，只下载三个模型、磁盘约 53 MB，快约 7 倍，但没有公式与
-// 表格识别）。
+// models 是识别档位，缺省 light：本地推理，只下载三个模型、权重合计约 52 MB，
+// 单个最大 22 MB，内存峰值实测 1.02 GB，实测快约 7 倍；公式与表格按原图保留
+// 而不是转成可搜索结构。另一个选项 api 是远程推理：不下载模型、不占本地内存，
+// 表格与公式都能转成结构化结果，代价是文档图片会离开本机，且要访问令牌。
+// apiProvider 选远程服务商（paddleocr 缺省 / mineru），apiToken 是它的访问令牌。
+// 曾经还有一个 accurate 档（本地跑大模型），因单个模型超 500 MB 且内存峰值实测
+// 8.20 GB，已删除。
 pref("extensions.zotero.ztransplit.pdfParser.scan.enabled", true);
 pref("extensions.zotero.ztransplit.pdfParser.scan.sidecarPath", "");
 pref("extensions.zotero.ztransplit.pdfParser.scan.dpi", 200);
 pref("extensions.zotero.ztransplit.pdfParser.scan.batchSize", 10);
 pref("extensions.zotero.ztransplit.pdfParser.scan.timeout", 1800);
-pref("extensions.zotero.ztransplit.pdfParser.scan.models", "accurate");
+pref("extensions.zotero.ztransplit.pdfParser.scan.models", "light");
+pref("extensions.zotero.ztransplit.pdfParser.scan.apiProvider", "paddleocr");
+pref("extensions.zotero.ztransplit.pdfParser.scan.apiToken", "");
 
 // Persistent paragraph translation cache (src/core/translation/translationCache.ts).
 // Content-addressed translation records under

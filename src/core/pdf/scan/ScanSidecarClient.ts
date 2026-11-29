@@ -51,12 +51,29 @@ export interface ScanSidecarConfig {
   timeoutMs: number;
   /** 每批页数（管线分批用；侧车协议本身不认识批次）。 */
   batchSize: number;
-  /** 模型档位：accurate（缺省，全功能）或 light（每个模型 100MB 以内）。 */
+  /** 识别档位：light（缺省，本地）或 api（远程）。 */
   modelTier: string;
+  /** api 档的远程服务商：paddleocr 或 mineru。 */
+  apiProvider: string;
+  /** api 档的访问令牌；light 档为空。 */
+  apiToken: string;
 }
 
-/** 侧车认得的模型档位（与 sidecar.py 的 MODEL_TIERS 一致）。 */
-export const SCAN_MODEL_TIERS = ["accurate", "light"] as const;
+/** 侧车认得的识别档位（与 sidecar.py 的 MODEL_TIERS 一致）。 */
+export const SCAN_MODEL_TIERS = ["api", "light"] as const;
+
+/** api 档认得的远程服务商（与 sidecar.py 的 API_PROVIDERS 一致）。 */
+export const SCAN_API_PROVIDERS = ["paddleocr", "mineru"] as const;
+export const DEFAULT_API_PROVIDER = "paddleocr";
+
+/**
+ * 缺省档位。轻量档：三个模型、权重合计约 52 MB，本地推理、内存峰值实测
+ * 1.02 GB；公式与表格由版面模型给出区域坐标后按源 PDF 原图保留，不转成可搜索的
+ * 结构。选轻量档是为了让「一键安装识别环境」只下 52 MB，也因为它是唯一不把
+ * 用户文档发送到第三方的档位。
+ * 与 sidecar.py 的 MODELS_DEFAULT、addon/prefs.js 的偏好缺省值一致。
+ */
+export const DEFAULT_MODEL_TIER = "light";
 
 /** 从偏好读取侧车配置。命令行为空或引号不闭合都按"未配置"处理。 */
 export function loadScanSidecarConfig(): ScanSidecarConfig {
@@ -77,8 +94,19 @@ export function loadScanSidecarConfig(): ScanSidecarConfig {
       Number.isFinite(batch) && batch >= 1 && batch <= 200 ? Math.trunc(batch) : 10,
     modelTier: (SCAN_MODEL_TIERS as readonly string[]).includes(tier)
       ? tier
-      : "accurate",
+      : DEFAULT_MODEL_TIER,
+    apiProvider: normalizeApiProvider(
+      String(getPrefDynamic("pdfParser.scan.apiProvider") || "").trim(),
+    ),
+    apiToken: String(getPrefDynamic("pdfParser.scan.apiToken") || "").trim(),
   };
+}
+
+/** 服务商名归一化：不认得就回退缺省值，不把错值传给侧车。 */
+export function normalizeApiProvider(raw: string): string {
+  return (SCAN_API_PROVIDERS as readonly string[]).includes(raw)
+    ? raw
+    : DEFAULT_API_PROVIDER;
 }
 
 export interface RunSidecarBatchParams {
@@ -92,6 +120,10 @@ export interface RunSidecarBatchParams {
   argv?: string[];
   /** 测试注入；缺省读偏好。 */
   modelTier?: string;
+  /** 测试注入；缺省读偏好。 */
+  apiProvider?: string;
+  /** 测试注入；缺省读偏好。 */
+  apiToken?: string;
 }
 
 /** 识别工作目录：ztransplit-scan-sidecar-<时间戳>（见 workDir 的分族约定）。 */
@@ -115,7 +147,9 @@ export async function runSidecarBatch(
         dpi: params.dpi ?? 200,
         timeoutMs: params.timeoutMs ?? 1_800_000,
         batchSize: 10,
-        modelTier: params.modelTier ?? "accurate",
+        modelTier: params.modelTier ?? DEFAULT_MODEL_TIER,
+        apiProvider: params.apiProvider ?? DEFAULT_API_PROVIDER,
+        apiToken: params.apiToken ?? "",
       }
     : loadScanSidecarConfig();
   const dpi = params.dpi ?? config.dpi;
@@ -147,10 +181,16 @@ export async function runSidecarBatch(
       outDir,
       "--dpi",
       String(dpi),
-      // 模型档位显式传给侧车：侧车没有读偏好这回事，缺省是 accurate。用户
-      // 在设置里换成 light 之后，这一步是唯一让它生效的地方。
+      // 模型档位显式传给侧车：侧车没有读偏好这回事，缺省是 light。用户
+      // 在设置里换档之后，这一步是唯一让它生效的地方。
       "--models",
       config.modelTier,
+      // api 档才需要的两个参数。light 档也一并传：侧车对 light 档忽略它们，
+      // 而少一个条件分支就少一条"改档位时漏传"的路径。
+      "--api-provider",
+      config.apiProvider,
+      "--api-token",
+      config.apiToken,
     ];
     const result = await runProcess(
       config.argv[0],
