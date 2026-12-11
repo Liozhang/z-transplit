@@ -7,6 +7,7 @@
  */
 
 import { safeDebug } from "../../../utils/logger";
+import { getString } from "../../../utils/locale";
 import { toErrorMessage } from "../../../utils/error";
 import { getPrefDynamic } from "../../../utils/prefs";
 import { createAbortController } from "../../../utils/abort";
@@ -246,7 +247,10 @@ export async function startBilingualSessionByItemID(options: {
 
   if (!reader) {
     safeDebug("[Z-Transplit] bilingualLauncher: reader for item " + itemID + " not found");
-    return null;
+    // 找不到阅读器与「SDT 会话未能建立」是两回事：前者要引导用户重新打开
+    // PDF，后者才是文档结构能力问题。抛可区分错误，调用方据此显示对应文案，
+    // 不再统一误报「文档结构会话未能建立」。
+    throw new Error(getString("itemtree-launch-no-reader"));
   }
 
   return startBilingualSession({

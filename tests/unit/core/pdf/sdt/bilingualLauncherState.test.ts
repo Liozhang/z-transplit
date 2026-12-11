@@ -32,9 +32,14 @@ vi.mock("../../../../../src/core/translation/translationEngines", () => ({
   createAIBatchTranslator: vi.fn(),
 }));
 
+vi.mock("../../../../../src/utils/locale", () => ({
+  getString: (key: string) => key,
+}));
+
 import {
   getActiveBilingualModeForItem,
   startBilingualSession,
+  startBilingualSessionByItemID,
   stopBilingualSession,
 } from "../../../../../src/core/pdf/sdt/bilingualLauncher";
 import { findSplitTabForItem } from "../../../../../src/core/pdf/splitview/splitViewCleanup";
@@ -169,6 +174,24 @@ describe("会话存活守卫 — 死会话不复用", () => {
     expect(typeof capturedOpts.onSessionDead).toBe("function");
     capturedOpts.onSessionDead();
     expect(getActiveBilingualModeForItem(7)).toBeNull();
+  });
+});
+
+describe("条目树入口找不到阅读器 — 报错可区分", () => {
+  it("轮询找不到匹配阅读器时抛「无法确定当前阅读器」，而非误报 SDT 缺失", async () => {
+    vi.useFakeTimers();
+    try {
+      const win = {
+        Zotero_Tabs: { selectedID: "tab-x" },
+        Zotero: { Reader: { getByTabID: () => null } },
+      };
+      const p = startBilingualSessionByItemID({ win, itemID: 7, mode: "interleave" });
+      const assertion = expect(p).rejects.toThrow("itemtree-launch-no-reader");
+      await vi.advanceTimersByTimeAsync(16000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

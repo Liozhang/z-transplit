@@ -150,7 +150,14 @@ async function readRecord(key: string): Promise<CacheRecord | null> {
     const bytes = await IOUtils.read(path);
     const text = new TextDecoder().decode(bytes);
     const rec = JSON.parse(text) as CacheRecord;
-    if (rec?.v !== CACHE_VERSION || rec.key !== key || typeof rec.translated !== "string") {
+    if (
+      rec?.v !== CACHE_VERSION ||
+      rec.key !== key ||
+      typeof rec.translated !== "string" ||
+      !rec.translated.trim()
+    ) {
+      // 空串/纯空白译文记录（外部写入或旧版损坏）按 miss 重译：返回 "" 会让
+      // 上游不经引擎直接判该段失败。
       return null;
     }
     return rec;

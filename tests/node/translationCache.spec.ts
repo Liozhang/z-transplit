@@ -82,6 +82,23 @@ describe("translationCache storage", () => {
     expect((await getCachedTranslations([key])).get(key as string)).toBe("修复");
   });
 
+  it("treats an empty-translation record as a miss, not a failed hit", async () => {
+    // 外部写入/旧版本损坏可能留下 translated="" 的「合法」记录。命中它会让
+    // 上游不经引擎直接判该段失败——空串应按 miss 重译，而非返回 ""。
+    const key = (await cacheKey(ID, "auto", "zh-CN", "empty rec")) as string;
+    const file = path.join(tmp, "ztransplit/translation-cache/v1", key.slice(0, 2), `${key}.json`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        v: 1, key, identity: ID, sourceLang: "auto", targetLang: "zh-CN",
+        source: "empty rec", translated: "", createdAt: 1, usedAt: 1,
+      }),
+    );
+    const got = await getCachedTranslations([key]);
+    expect(got.size).toBe(0);
+  });
+
   it("prunes LRU records down to 70% of the cap and clears everything on demand", async () => {
     for (let i = 0; i < 12; i++) {
       await putCachedTranslation(ID, "auto", "zh-CN", `paragraph ${i}`, `译 ${i}`);
