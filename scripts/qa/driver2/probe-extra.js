@@ -166,6 +166,131 @@ function parseOpts(arg) {
   };
 
   /**
+   * biDiag — 只读诊断：bc-bar 进度/状态行真实文案、SDT 各态计数与译文样本、
+   * 当前引擎偏好，以及 chrome 侧 fetch 直打引擎端点的可达性对比（Node 直连
+   * 正常但插件块失败时，区分「引擎响应」与「Zotero 网络栈」两层）。
+   */
+  PROBE_CMDS.biDiag = async function () {
+    const win = Zotero.getMainWindow();
+    const doc = win.document;
+    const out = {};
+    out.progress = Array.from(doc.querySelectorAll(".ztransplit-bc-progress"), (n) => n.textContent);
+    out.status = Array.from(doc.querySelectorAll(".ztransplit-bc-status"), (n) => n.textContent);
+    const g = (k) => Zotero.Prefs.get("extensions.zotero.ztransplit." + k, true);
+    out.engine = {
+      engineType: g("translate.engineType"),
+      aiApiUrl: g("translate.ai.apiUrl"),
+      aiModel: g("translate.ai.model"),
+      outputMaxTokens: g("translate.output.maxTokens"),
+      targetLanguage: g("translate.targetLanguage"),
+    };
+    const v = sdtDoc();
+    if (!v.error) {
+      const d = rawOf(v.doc);
+      out.sdt = {
+        errorBlocks: d.querySelectorAll(".ztransplit-bi-error").length,
+        placeholderBlocks: d.querySelectorAll(".ztransplit-bi-placeholder").length,
+        biBlocks: d.querySelectorAll(".ztransplit-bi").length,
+        samples: Array.from(d.querySelectorAll(".ztransplit-bi")).slice(0, 6).map((el) => ({
+          ref: el.dataset.refPath,
+          text: (el.textContent || "").slice(0, 60),
+        })),
+      };
+    } else {
+      out.sdt = v;
+    }
+    // chrome 侧 fetch 对比：与 openaiCompat 同一网络栈（主窗口 fetch）。
+    try {
+      const url = (g("translate.ai.apiUrl") || "").replace(/\/$/, "") + "/chat/completions";
+      const t0 = Date.now();
+      const r = await win.fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + (g("translate.ai.apiKey") || "") },
+        body: JSON.stringify({ model: g("translate.ai.model"), messages: [{ role: "user", content: "Say OK" }], max_tokens: 5 }),
+      });
+      const txt = await r.text();
+      out.chromeFetch = { status: r.status, ms: Date.now() - t0, body: txt.slice(0, 200) };
+    } catch (e) {
+      out.chromeFetch = { error: String(e), name: e?.name };
+    }
+    return out;
+  };
+
+  /**
+   * biReaderMenu {mode} — 真实驱动阅读器内右键菜单的「上下翻译/仅译文」条目
+   * （createViewContextMenu 监听器构造的 entry.onCommand → launchBilingualFromReader）。
+   * mode: "interleave"（默认）|"transOnly"。返回调用结果与异常栈。
+   */
+  PROBE_CMDS.biReaderMenu = async function (arg) {
+    const opts = parseOpts(arg);
+    const wantOnly = /only|仅译文/i.test(opts.mode || "");
+    const win = Zotero.getMainWindow();
+    const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);
+    if (!reader) return { error: "no active reader" };
+    const registered = Array.from(Zotero.Reader._registeredListeners || []);
+    const cv = registered.filter((x) => x.type === "createViewContextMenu");
+    const appended = [];
+    for (const entry of cv) {
+      try {
+        await entry.handler({ reader, append: (o) => appended.push(o) });
+      } catch (e) {
+        appended.push({ label: "LISTENER-ERROR", _err: String(e) });
+      }
+    }
+    const flat = appended.flatMap((a) => (Array.isArray(a.groups) ? a.groups.flat() : [a]));
+    const re = wantOnly ? /translation only|仅译文/i : /interlinear|interleave|上下翻译/i;
+    const entry = flat.find((a) => a.label && re.test(a.label));
+    if (!entry) return { error: "no interleave entry", labels: flat.map((a) => a.label) };
+    const t0 = Date.now();
+    try {
+      await entry.onCommand();
+      return { invoked: entry.label, ok: true, ms: Date.now() - t0 };
+    } catch (e) {
+      return { invoked: entry.label, error: String(e), name: e?.name, stack: String(e?.stack || "").slice(0, 1200), ms: Date.now() - t0 };
+    }
+  };
+
+  /**
+   * biTeardown — 模拟用户手动退出 Zotero 阅读模式（点阅读器工具栏的阅读模式
+   * 开关）：直接调 reader 内部 _setReadingMode(true,false)，不经过插件的
+   * stopBilingualSession。用于复现「外部拆毁 SDT 视图后 launcher.active 是否
+   * 残留」以及右键/侧边栏两条入口对残留会话的不同处理。
+   */
+  PROBE_CMDS.biTeardown = async function () {
+    const win = Zotero.getMainWindow();
+    const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);
+    if (!reader) return { error: "no active reader" };
+    const internal = reader._internalReader ?? reader;
+    const raw = internal?.wrappedJSObject ?? internal;
+    if (typeof raw?._setReadingMode !== "function") return { error: "no _setReadingMode" };
+    try {
+      await raw._setReadingMode(true, false);
+      await Zotero.Promise.delay(800);
+      return { exited: true, primarySDTView: !!raw._primarySDTView };
+    } catch (e) {
+      return { error: String(e) };
+    }
+  };
+
+  /**
+   * biStripBlocks — 模拟 SDT 视图 React 重渲染把注入的译文块整体移除（视图
+   * iframe 仍在、原文容器仍连接，但 .ztransplit-bi 占位块全部断连）。懒队列
+   * 下一次 poll 检测到 !anyConnected 会自停，而 launcher.active 不清空。
+   * 用于确定性复现「视图活着但队列已死」时右键复用 vs 侧边栏停旧起新。
+   */
+  PROBE_CMDS.biStripBlocks = async function () {
+    const v = sdtDoc();
+    if (v.error) return v;
+    const d = rawOf(v.doc);
+    const blocks = Array.from(d.querySelectorAll(".ztransplit-bi"));
+    let removed = 0;
+    for (const el of blocks) {
+      try { el.remove(); removed++; } catch (e) { /* ignore */ }
+    }
+    return { removed, remaining: d.querySelectorAll(".ztransplit-bi").length };
+  };
+
+  /**
    * 在指定侧的块内造选区并派发 mouseup（或 keyup），返回联动后的双侧状态。
    * arg: { side: "original"|"trans", index: 0, via: "mouse"|"key" }
    */
