@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-11
+
 ### Changed
 
 - **The accurate recognition tier now names its models explicitly instead of
@@ -228,6 +230,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   also covered figure regions, and on a real machine a scanned slide whose
   whole page the layout model had labelled `image` lost all eighteen of its
   text lines, leaving the page with no translation at all.
+
+- **Bilingual interlinear translation no longer silently fails to restart from
+  the reader context menu after the reading view was torn down.** When the SDT
+  view's injected blocks were removed (a re-render, or leaving reading mode),
+  the lazy queue stopped but the launcher kept the dead session as active. The
+  context-menu entry reused that dead handle and showed nothing, while the
+  sidebar toggle (which stops the old session first) recovered. The queue now
+  reports self-stop, the launcher clears the dead session and refreshes menu /
+  sidebar state, and the reuse path checks liveness before reusing a session.
+- **OpenAI-compatible endpoints whose base URL is not `/v1` no longer return
+  404.** The URL normalizer forced `/v1/chat/completions`, turning Zhipu GLM's
+  `…/api/paas/v4` base into `…/v4/v1/chat/completions`. It now preserves the
+  base's own version segment (`/v1`, `/v4`, …) and only adds `/v1` for a
+  version-less base. The formula extractor shares the same fix.
+- **A cache lookup error no longer fails a whole translation batch.** The
+  interlinear cache lookup let a `crypto.subtle.digest` rejection propagate to
+  the queue, failing every paragraph in the batch; it now degrades to a cache
+  miss and translates normally.
+- **The reader-toolbar bilingual button now reports startup failures.** A
+  failed start was an unhandled rejection with no visible feedback; it now
+  shows an actionable error dialog.
+- **Batch fallback no longer renders a raw JSON envelope as a translation.**
+  When a model returned a multi-element `{"translations":[…]}` envelope for a
+  single paragraph, the whole JSON string was rendered as the translation; the
+  paragraph is now marked failed (original preserved) instead.
+- **An empty cached translation is treated as a miss, not a failure.** A
+  corrupt or externally written record with an empty translation string made
+  the paragraph fail without ever reaching the engine; it is now re-translated.
+- **The item-tree entry reports "cannot determine the current reader" when the
+  reader is not found**, instead of the misleading "document-structure session
+  could not be established" message that pointed at the wrong cause.
 
 ### Documentation
 
