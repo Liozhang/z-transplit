@@ -294,6 +294,22 @@ describe("engine wire contracts", () => {
     expect(h.fetchCalls[0].url).toBe("https://gw.example/v1/chat/completions");
   });
 
+  it("custom endpoint with a /v4 base keeps its version segment (GLM/Zhipu)", async () => {
+    setPrefs({
+      "translate.engineType": "custom",
+      "translate.custom.apiUrl": "https://open.bigmodel.cn/api/paas/v4",
+    });
+    route("chat/completions", () =>
+      jsonResponse({ choices: [{ message: { content: "你好" } }] }),
+    );
+
+    const t = createTranslator("zh-CN");
+    await t("hello", "zh-CN");
+    expect(h.fetchCalls[0].url).toBe(
+      "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    );
+  });
+
   it("custom endpoint without a URL fails fast", async () => {
     setPrefs({ "translate.engineType": "custom" });
     const t = createTranslator("en-US");
@@ -590,6 +606,27 @@ describe("custom engine (OpenAI-compatible)", () => {
     const result = await handle.translate(["The reorganization of attentional resources"]);
     expect(result.translations).toEqual(["注意力资源的重组发生在训练后期"]);
     expect(result.failedIndices).toEqual([]);
+  });
+
+  it("batch: 兜底拿到多元素 JSON 信封时判失败，不把整串 JSON 当译文渲染", async () => {
+    customPrefs();
+    // 批量请求一律 500 逼走逐段兜底；兜底回一个多元素信封——单段输入解不出
+    // 唯一译文。整串 JSON 当译文渲染是假成功，应保留原文并标记该段失败。
+    route("chat/completions", (call) => {
+      const body = JSON.parse(call.body);
+      const user = body.messages[body.messages.length - 1]?.content ?? "";
+      if (String(user).includes("segments")) {
+        return jsonResponse({ error: "boom" }, false, 500, "Internal Server Error");
+      }
+      return jsonResponse({
+        choices: [{ message: { content: '{"translations":["译文一","译文二"]}' } }],
+      });
+    });
+
+    const handle = await createAIBatchTranslator("zh-CN", "en-US");
+    const result = await handle.translate(["The reorganization of attentional resources"]);
+    expect(result.translations).toEqual(["The reorganization of attentional resources"]);
+    expect(result.failedIndices).toEqual([0]);
   });
 
   it("batch: 兜底拿到普通文本时原样使用（信封解包不误伤正常译文）", async () => {

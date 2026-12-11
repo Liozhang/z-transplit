@@ -25,6 +25,7 @@ import {
   friendlyTranslateMessage,
 } from "../core/translation/translateError";
 import { getString } from "../utils/locale";
+import { alertDialog } from "../utils/dialog";
 import { getPref, getPrefDynamic, setPref } from "../utils/prefs";
 import { createAbortController } from "../utils/abort";
 import { resolveCurrentReader } from "./translatePane";
@@ -502,6 +503,11 @@ function buildReaderToolbarButton(doc: Document): HTMLElement {
         mode: storedDefaultMode(),
         targetLanguage: lang,
         cacheIdentity,
+      }).catch((e) => {
+        // 工具栏没有状态行，启动失败必须弹可见提示——此前 void 无 catch，
+        // 异常成 unhandled rejection，用户点了按钮却毫无反馈（A7）。
+        safeDebug("[Z-Transplit] bilingualControl: toolbar start failed: " + e);
+        alertDialog(getString("app-title"), friendlyTranslateError(e), win);
       });
     }
   };

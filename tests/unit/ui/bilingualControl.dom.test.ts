@@ -70,6 +70,11 @@ vi.mock("../../../src/core/pdf/sdt/interleaveView", () => ({
   }),
 }));
 
+vi.mock("../../../src/utils/dialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/utils/dialog")>()),
+  alertDialog: vi.fn(),
+}));
+
 class FakeUtterance {
   text: string;
   lang = "";
@@ -578,6 +583,39 @@ describe("双语控制条：阅读器类型门控", () => {
       append,
     });
     expect(appended).toHaveLength(1);
+    dom.window.close();
+  });
+
+  it("工具栏启动失败弹出可见错误，不再静默吞掉（A7）", async () => {
+    const { alertDialog } = await import("../../../src/utils/dialog");
+    (alertDialog as any).mockClear();
+    z = createZoteroMock({ locale: "zh-CN" });
+    z.install();
+    (globalThis as any).Zotero.Reader.getByTabID = () => ({
+      itemID: 1,
+      _internalReader: {
+        _setReadingMode: async () => {},
+        _loadSDT: async () => {},
+      },
+    });
+    registerBilingualReaderToolbar();
+
+    const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>");
+    const doc = dom.window.document;
+    const appended: any[] = [];
+    z.fireReaderEvent("renderToolbar", {
+      reader: { type: "pdf" },
+      doc,
+      append: (el: any) => appended.push(el),
+    });
+
+    h.error = new Error("boom");
+    appended[0].click();
+    await flush();
+    await flush();
+
+    expect(alertDialog).toHaveBeenCalled();
+    expect(String((alertDialog as any).mock.calls[0][1])).toContain("boom");
     dom.window.close();
   });
 });

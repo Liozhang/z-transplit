@@ -108,4 +108,28 @@ describe("LazyTranslateQueue poll timer ownership", () => {
     queue.stop();
     expect(clearInterval).toHaveBeenCalledWith(42);
   });
+
+  it("fires onStopped when the poll self-stops on disconnected placeholders", () => {
+    const onStopped = vi.fn();
+    const setInterval = vi.fn((_poll: () => void) => 42);
+    const queue = makeQueue(new Map([["1", { text: "a", placeholder: makeEl(false) }]]), {
+      timerWindow: { setInterval, clearInterval: vi.fn() },
+      onStopped,
+    });
+    queue.start();
+    setInterval.mock.calls[0][0]();
+    expect(onStopped).toHaveBeenCalledTimes(1);
+    expect(queue.isStopped()).toBe(true);
+  });
+
+  it("does not fire onStopped on an intentional stop()", () => {
+    const onStopped = vi.fn();
+    const queue = makeQueue(new Map([["1", { text: "a", placeholder: makeEl(true) }]]), {
+      timerWindow: { setInterval: vi.fn(() => 42), clearInterval: vi.fn() },
+      onStopped,
+    });
+    queue.start();
+    queue.stop();
+    expect(onStopped).not.toHaveBeenCalled();
+  });
 });

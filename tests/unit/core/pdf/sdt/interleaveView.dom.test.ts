@@ -43,6 +43,10 @@ vi.mock("../../../../../src/core/translation/translationCache", () => ({
 import { buildInterleave } from "../../../../../src/core/pdf/sdt/interleaveView";
 import { getString } from "../../../../../src/utils/locale";
 import { LazyTranslateQueue } from "../../../../../src/core/pdf/sdt/lazyQueue";
+import {
+  cacheAvailable,
+  cacheKey,
+} from "../../../../../src/core/translation/translationCache";
 
 type AnySession = Parameters<typeof buildInterleave>[0];
 
@@ -482,5 +486,30 @@ describe("interleaveView：译文继承相邻原文段落的计算样式", () =>
     expect(bi.style.fontSize).toBe("18.4px");
     expect(bi.style.fontWeight).toBe("700");
     await handle.dispose();
+  });
+});
+
+describe("interleaveView：缓存 lookup 异常不拖垮翻译", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    (cacheAvailable as any).mockReturnValue(false);
+    (cacheKey as any).mockImplementation(async () => null);
+  });
+
+  it("lookup 抛错时按全 miss 返回空 Map，降级到引擎而非整批失败", async () => {
+    (cacheAvailable as any).mockReturnValue(true);
+    (cacheKey as any).mockRejectedValue(new Error("digest failed"));
+    const fx = makeSession();
+    await buildInterleave(fx.session, {
+      targetLanguage: "zh-CN",
+      cacheIdentity: "engine-id",
+      batchTranslate: async (texts: string[]) => ({
+        translations: texts.map((t) => "译-" + t),
+        failedIndices: [],
+      }),
+    });
+    const hooks = (LazyTranslateQueue as unknown as { lastHooks: any }).lastHooks;
+    const out = await hooks.lookup(["orig-a"]);
+    expect(out).toEqual(new Map());
   });
 });

@@ -60,6 +60,13 @@ export interface LazyQueueOptions {
    * A chrome-window timer reading content geometry is the safe shape.
    */
   timerWindow?: any;
+  /**
+   * Fired when the queue self-stops because the view tore down under it
+   * (window closed or every placeholder disconnected). NOT fired on an
+   * intentional dispose-stop. The session owner uses it to clear its live-
+   * session state so a dead session is never reused or shown as active.
+   */
+  onStopped?: () => void;
 }
 
 interface InternalItem {
@@ -132,6 +139,7 @@ export class LazyTranslateQueue {
       const view = this.doc.defaultView;
       if (view?.closed) {
         this.stop();
+        this.options.onStopped?.();
         return;
       }
       let anyConnected = false;
@@ -143,6 +151,7 @@ export class LazyTranslateQueue {
       }
       if (!anyConnected) {
         this.stop();
+        this.options.onStopped?.();
         return;
       }
       const viewportH = Number(view?.innerHeight) || 800;
@@ -228,6 +237,11 @@ export class LazyTranslateQueue {
       /* best-effort */
     }
     this.pollTimer = null;
+  }
+
+  /** Whether the queue has stopped (viewport teardown self-stop or dispose). */
+  isStopped(): boolean {
+    return this.stopped;
   }
 
   stats(): QueueStats {

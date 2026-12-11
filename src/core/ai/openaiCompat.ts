@@ -149,17 +149,19 @@ function sleep(ms: number): Promise<void> {
 /**
  * Normalize a user-configured base URL to the chat-completions endpoint.
  *
- * Ported verbatim from leadero's custom engine (translationEngines.ts:513-516):
- * a URL that already ends in /chat/completions is left alone (gateways that
- * mount it at a custom path), otherwise the trailing /v1 is stripped and
- * /v1/chat/completions appended.
+ * A URL that already ends in /chat/completions is left alone (gateways that
+ * mount it at a custom path). Otherwise the base's own version segment is
+ * preserved when present (/v1, /v4, /v1beta …) and /chat/completions appended;
+ * a version-less base gets /v1 per the OpenAI convention. Providers do not all
+ * use /v1 — Zhipu GLM mounts at /api/paas/v4 — so forcing /v1 produced a 404 on
+ * every non-/v1 base (real-machine 2026-12-11: GLM base …/paas/v4 became
+ * …/paas/v4/v1/chat/completions).
  */
 export function normalizeChatCompletionsUrl(apiUrl: string): string {
-  let baseUrl = apiUrl.replace(/\/+$/, "");
-  if (!baseUrl.endsWith("/chat/completions")) {
-    baseUrl = baseUrl.replace(/\/v1\/?$/, "") + "/v1/chat/completions";
-  }
-  return baseUrl;
+  const baseUrl = apiUrl.replace(/\/+$/, "");
+  if (baseUrl.endsWith("/chat/completions")) return baseUrl;
+  if (/\/v\d+[^/]*$/.test(baseUrl)) return baseUrl + "/chat/completions";
+  return baseUrl + "/v1/chat/completions";
 }
 
 function toUsage(raw: any): OpenAICompatUsage | undefined {

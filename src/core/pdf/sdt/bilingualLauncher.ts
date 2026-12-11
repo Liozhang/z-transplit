@@ -141,7 +141,8 @@ export async function startBilingualSession(options: {
     if (
       options.itemID !== undefined &&
       active.itemID !== -1 &&
-      active.itemID === options.itemID
+      active.itemID === options.itemID &&
+      active.handle.isAlive?.() !== false
     ) {
       try {
         active.handle.setMode(options.mode);
@@ -180,6 +181,15 @@ export async function startBilingualSession(options: {
       signal: effectiveSignal,
       onProgress: (stats) => {
         onProgress?.(stats);
+      },
+      // 视图在会话外被拆毁（关 tab、手动退出阅读模式、SDT 重渲染移除注入块）
+      // 时懒队列自停：会话已死，active 必须随之清空，否则右键入口会复用死
+      // handle（setMode 在仍连接的容器上不抛），菜单对勾/侧边栏按压态也残留。
+      onSessionDead: () => {
+        if (active && active.session === session) {
+          active = null;
+          notify();
+        }
       },
     });
 

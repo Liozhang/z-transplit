@@ -48,6 +48,7 @@ function makeHandleStub() {
       currentMode = mode;
     }),
     getMode: vi.fn(() => currentMode),
+    isAlive: vi.fn(() => true),
     dispose: vi.fn(async () => {}),
   };
 }
@@ -105,6 +106,69 @@ describe("getActiveBilingualModeForItem — 菜单对勾的会话查询", () => 
     await startSession(9, "transOnly");
     expect(getActiveBilingualModeForItem(7)).toBeNull();
     expect(getActiveBilingualModeForItem(9)).toBe("transOnly");
+  });
+});
+
+describe("会话存活守卫 — 死会话不复用", () => {
+  it("队列自停（isAlive=false）后同条目再启动会重建会话并停掉死 handle", async () => {
+    const handleA = makeHandleStub();
+    buildInterleaveMock.mockResolvedValueOnce(handleA);
+    await startBilingualSession({
+      reader: {},
+      itemID: 7,
+      mode: "interleave",
+      targetLanguage: "zh-CN",
+    });
+    // 视图拆毁使懒队列自停：handle 不再存活，但 active 尚未被清。
+    handleA.isAlive.mockReturnValue(false);
+    const handleB = makeHandleStub();
+    buildInterleaveMock.mockResolvedValueOnce(handleB);
+    await startBilingualSession({
+      reader: {},
+      itemID: 7,
+      mode: "interleave",
+      targetLanguage: "zh-CN",
+    });
+    expect(enterBilingualSessionMock).toHaveBeenCalledTimes(2);
+    expect(handleA.dispose).toHaveBeenCalled();
+    expect(getActiveBilingualModeForItem(7)).toBe("interleave");
+  });
+
+  it("存活会话同条目再启动仍复用，不重建", async () => {
+    const handleA = makeHandleStub();
+    buildInterleaveMock.mockResolvedValueOnce(handleA);
+    await startBilingualSession({
+      reader: {},
+      itemID: 7,
+      mode: "interleave",
+      targetLanguage: "zh-CN",
+    });
+    await startBilingualSession({
+      reader: {},
+      itemID: 7,
+      mode: "transOnly",
+      targetLanguage: "zh-CN",
+    });
+    expect(enterBilingualSessionMock).toHaveBeenCalledTimes(1);
+    expect(handleA.setMode).toHaveBeenCalledWith("transOnly");
+  });
+
+  it("队列自停回调（onSessionDead）清空 active，菜单对勾随之失效", async () => {
+    let capturedOpts: any = null;
+    buildInterleaveMock.mockImplementation(async (_session: any, opts: any) => {
+      capturedOpts = opts;
+      return makeHandleStub();
+    });
+    await startBilingualSession({
+      reader: {},
+      itemID: 7,
+      mode: "interleave",
+      targetLanguage: "zh-CN",
+    });
+    expect(getActiveBilingualModeForItem(7)).toBe("interleave");
+    expect(typeof capturedOpts.onSessionDead).toBe("function");
+    capturedOpts.onSessionDead();
+    expect(getActiveBilingualModeForItem(7)).toBeNull();
   });
 });
 

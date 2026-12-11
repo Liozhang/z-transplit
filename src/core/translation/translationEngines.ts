@@ -1901,6 +1901,23 @@ export async function createAIBatchTranslator(
     return typeof arr[0] === "string" ? arr[0] : null;
   };
 
+  // 多元素译文信封：兜底提示词要求纯文本，端点却回 {"translations":[…]} / […]
+  // 且不止一条。解不出唯一译文时把整串 JSON 当译文渲染是假成功——应判失败、
+  // 保留原文。只认「字符串元素数组」形态，避免误伤 [12] 这类引用标记开头的
+  // 正常译文（其元素是数字、或数组长度为 1）。
+  const isMultiTranslationEnvelope = (content: string): boolean => {
+    const trimmed = content.trim();
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return false;
+    const parsed = parseJsonFromMarkdown(trimmed);
+    if (!parsed || typeof parsed !== "object") return false;
+    const arr = Array.isArray(parsed) ? parsed : parsed.translations;
+    return (
+      Array.isArray(arr) &&
+      arr.length !== 1 &&
+      arr.every((x) => typeof x === "string")
+    );
+  };
+
   // ── Timeouts ──
   // chatJson is a single non-streaming round trip → generous total timeout.
   // chat() likewise returns once, so the idle budget acts as a total timeout.
@@ -2100,7 +2117,9 @@ export async function createAIBatchTranslator(
         // json_object 的端点会无视这条要求，仍旧回 {"translations":["..."]}。
         // 信封不解包，整串 JSON 就会当成译文渲染进 PDF。能解出唯一一条译文
         // 就用它，解不出才按纯文本用。
-        const content = unwrapSingleTranslation(raw) ?? raw;
+        const content =
+          unwrapSingleTranslation(raw) ??
+          (isMultiTranslationEnvelope(raw) ? "" : raw);
         translations.push(content || texts[i]);
         if (!content && texts[i].trim()) failedIndices.push(i);
       } catch (e) {

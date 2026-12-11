@@ -85,6 +85,8 @@ export interface TranslatedReadSegment {
 export interface InterleaveHandle {
   setMode(mode: BilingualMode): void;
   getMode(): BilingualMode;
+  /** False once the queue self-stopped (view teardown) or the container detached. */
+  isAlive(): boolean;
   stats(): QueueStats;
   retry(refPath: string): void;
   /** Approximate reading position (topmost visible block), for read-aloud. */
@@ -107,6 +109,8 @@ export interface InterleaveOptions {
   batchTranslate: BatchTranslator;
   signal?: AbortSignal;
   onProgress?: (stats: QueueStats) => void;
+  /** Fired when the lazy queue self-stops on view teardown (session dead). */
+  onSessionDead?: () => void;
 }
 
 const BI_CLASS = "ztransplit-bi";
@@ -604,19 +608,26 @@ export async function buildInterleave(
   const cacheOn = !!options.cacheIdentity && cacheAvailable();
   const lookup = cacheOn
     ? async (list: string[]): Promise<Map<string, string>> => {
-        const keys = await Promise.all(
-          list.map((t) =>
-            cacheKey(options.cacheIdentity as string, "auto", options.targetLanguage, t),
-          ),
-        );
-        const cached = await getCachedTranslations(keys);
-        const out = new Map<string, string>();
-        list.forEach((text, i) => {
-          const key = keys[i];
-          const hit = key ? cached.get(key) : undefined;
-          if (hit !== undefined) out.set(text, hit);
-        });
-        return out;
+        // 缓存只是加速层：cacheKey 的 subtle.digest 一旦拒绝（或读取异常），
+        // 不能让它冒泡到懒队列把整批翻译判失败。异常按「全 miss」降级到引擎。
+        try {
+          const keys = await Promise.all(
+            list.map((t) =>
+              cacheKey(options.cacheIdentity as string, "auto", options.targetLanguage, t),
+            ),
+          );
+          const cached = await getCachedTranslations(keys);
+          const out = new Map<string, string>();
+          list.forEach((text, i) => {
+            const key = keys[i];
+            const hit = key ? cached.get(key) : undefined;
+            if (hit !== undefined) out.set(text, hit);
+          });
+          return out;
+        } catch (e) {
+          safeDebug("[Z-Transplit] interleaveView cache lookup failed: " + e);
+          return new Map<string, string>();
+        }
       }
     : undefined;
   const store = cacheOn
@@ -700,6 +711,7 @@ export async function buildInterleave(
       // about a minute (see lazyQueue timerWindow). Node/tests have no Zotero
       // global and fall back to the content view or the no-timer path.
       timerWindow: (globalThis as any).Zotero?.getMainWindow?.() ?? null,
+      onStopped: options.onSessionDead,
     },
   );
   queue.start();
@@ -734,6 +746,9 @@ export async function buildInterleave(
       return session.container.classList.contains(MODE_CLASSES.transOnly)
         ? "transOnly"
         : "interleave";
+    },
+    isAlive() {
+      return !queue.isStopped() && session.container.isConnected;
     },
     stats: () => queue.stats(),
     retry: (refPath: string) => queue.retry(refPath),
