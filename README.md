@@ -11,14 +11,14 @@
 [![Release](https://img.shields.io/github/v/release/Liozhang/z-transplit?color=blue&logo=github)](https://github.com/Liozhang/z-transplit/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/Liozhang/z-transplit/total?color=orange)](https://github.com/Liozhang/z-transplit/releases)
-[![Zotero 10](https://img.shields.io/badge/Zotero-10-CC6633.svg)](https://www.zotero.org/)
+[![Zotero 10/11](https://img.shields.io/badge/Zotero-10%2F11-CC6633.svg)](https://www.zotero.org/)
 
 **Selection Translation · Layout-preserving PDF Translation · Split-screen · Bilingual Interleave · Translation-only · Read-aloud — an all-in-one Zotero translation plugin.**
 
-Z-Transplit is a standalone plugin for Zotero 10 that puts the whole translation toolkit
+Z-Transplit is a standalone plugin for Zotero 10 and 11 that puts the whole translation toolkit
 for reading foreign-language literature in one place: instant translation of the reader's
 selection, layout-preserving full-text PDF translation that produces a translated
-attachment, side-by-side split reading in one tab, Zotero 10 reading-mode bilingual
+attachment, side-by-side split reading in one tab, Zotero 10/11 reading-mode bilingual
 interleave with a translation-only mode, plus a cross-session translation cache and
 sentence-level read-aloud.
 
@@ -103,9 +103,9 @@ and bidirectional scroll, page and zoom sync — for close paragraph-by-paragrap
   existing translation
 - While a translation runs, the context menu gains "Cancel translation in progress"
 
-### 4. Interleaved Bilingual Reading (Zotero 10)
+### 4. Interleaved Bilingual Reading (Zotero 10/11)
 
-Turn on "Bilingual reading" in the reader's Translate section: Zotero 10's SDT reading mode
+Turn on "Bilingual reading" in the reader's Translate section: Zotero 10/11's SDT reading mode
 reflows the PDF into structured text and injects a translation block under every
 paragraph, translated lazily as you scroll, with live `3/12 paragraphs translated`
 progress. The "Interleaved" and "Translation only" buttons also work before a
@@ -140,7 +140,7 @@ hide it) — no mode switching needed when a translation is hard to understand.
 
 ![Translation only](docs/screenshots/translation-only.png)
 
-> Interleaved and translation-only modes are built on Zotero 10's reading mode;
+> Interleaved and translation-only modes are built on Zotero 10/11's reading mode;
 > every other feature (selection, full-text, split, read-aloud) works everywhere
 > in the supported range.
 
@@ -274,7 +274,7 @@ the reader kinds accordingly:
 - **HTML snapshot** — selection translation in the reader's Translate section
   only: Zotero's text-selection popup carries the selected text on every reader
   kind, so that path works. The bilingual session, read-aloud and split view
-  are PDF-only (Zotero 10's SDT reading mode and the pdf.js internals), so the
+  are PDF-only (Zotero 10/11's SDT reading mode and the pdf.js internals), so the
   snapshot's section shows selection translation without them.
 - **EPUB and everything else** — not served: the Translate section, the reader
   toolbar button and the reader context-menu submenu do not appear, rather

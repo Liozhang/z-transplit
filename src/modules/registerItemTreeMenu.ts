@@ -418,7 +418,10 @@ function injectIntoWindow(win: any): boolean {
       // With an icon applied the checkmark is hidden (same slot) — the
       // checked attribute remains as the no-CSS fallback and for a11y state.
       mi.setAttribute("type", "checkbox");
-      mi.setAttribute("checked", "false");
+      // Zotero 11 (Gecko 153) treats XUL boolean attributes by presence:
+      // setAttribute("checked", "false") yields checked === true. Use the
+      // reflected property, which works on Zotero 10 and 11 alike.
+      mi.checked = false;
       if (icon) setMenuIcon(mi, icon);
       mi.addEventListener("command", handler);
       return mi;
@@ -431,10 +434,12 @@ function injectIntoWindow(win: any): boolean {
         const zp = win.ZoteroPane || win.wrappedJSObject?.ZoteroPane;
         const items: any[] = zp?.itemsView?.getSelectedItems?.() || [];
         const show = selectionHasPdf(items);
-        menu.setAttribute("hidden", show ? "false" : "true");
+        // XUL boolean attributes are presence-based on Zotero 11; a string
+        // "false" still means true. Reflect the property instead.
+        menu.hidden = !show;
         // The divider's visibility must track the submenu's — otherwise an
         // orphan divider stays visible whenever the submenu hides.
-        separator.setAttribute("hidden", show ? "false" : "true");
+        separator.hidden = !show;
         // Re-assert the label on EVERY showing. The native-label corruption
         // this guards against ("在文献库中显示" observed on this menu in the
         // live-install test) came from top-insertion shifting the host's
@@ -453,16 +458,10 @@ function injectIntoWindow(win: any): boolean {
         const splitOpen = source
           ? findSplitTabForItem(source.id) != null
           : false;
-        translateAttachment.setAttribute("checked", "false");
-        translateSplit.setAttribute("checked", splitOpen ? "true" : "false");
-        interleaveItem.setAttribute(
-          "checked",
-          liveMode === "interleave" ? "true" : "false",
-        );
-        transOnlyItem.setAttribute(
-          "checked",
-          liveMode === "transOnly" ? "true" : "false",
-        );
+        translateAttachment.checked = false;
+        translateSplit.checked = splitOpen;
+        interleaveItem.checked = liveMode === "interleave";
+        transOnlyItem.checked = liveMode === "transOnly";
 
         // Icon slot = checkmark slot in Gecko, so active stateful entries
         // carry ICON_CHECK instead of their functional icon; idle ones

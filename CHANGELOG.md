@@ -5,6 +5,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-31
+
+### Added
+
+- **Zotero 11 support.** The plugin now declares `strict_max_version: "11.*"`
+  in both its manifest and generated update manifests, and loads on Zotero
+  11.0.1 (verified end to end) while keeping the Zotero 10 minimum version
+  unchanged; Zotero 10.0.10 passed the regression smoke test.
+
+### Fixed
+
+- **Localization and bundle loading on Zotero 11.** The bootstrap now passes
+  the host `Localization` constructor into the bundle scope and loads the
+  bundle with `loadSubScriptWithOptions` (with a legacy fallback), so menus,
+  settings and the reader translate pane no longer show raw Fluent IDs.
+- **Item-tree submenu visibility on Zotero 11.** Boolean XUL attributes are
+  set through the reflected properties (`hidden`, `checked`) instead of
+  string attributes whose mere presence counts as true.
+- **Word-card entry points in every library tab.** New
+  `onLibraryViewLoad` / `onLibraryViewUnload` hooks inject and clean up the
+  toolbar button per library view, keeping the Zotero 10 document-level
+  fallback.
+- **Split-screen reader startup race.** The split-view adapter now waits for
+  the injected reader browser to finish loading `reader.html` instead of
+  accepting an already-complete `about:blank` document.
+- **Bilingual polling after view teardown.** The lazy queue now stops and
+  notifies the session owner when the Zotero 11 SDT document throws a dead
+  object error, instead of logging and polling forever.
+
 ## [1.23.0] - 2026-12-11
 
 ### Changed

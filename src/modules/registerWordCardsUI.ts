@@ -59,6 +59,14 @@ interface TrackedWindow {
 
 const tracked: TrackedWindow[] = [];
 
+/**
+ * Zotero 11+ library tabs: one toolbar button per LibraryView. Keyed by the
+ * view object because a single window can own several library views, each
+ * with its own suffixed toolbar DOM. Zotero 10 has no view objects and uses
+ * the legacy document-level `tracked` entry instead.
+ */
+const viewButtons = new Map<any, { win: any; button: any }>();
+
 /** Reader-toolbar event handler; module scope because unregister is by reference. */
 let readerToolbarHandler: ((event: any) => void) | null = null;
 
@@ -85,11 +93,26 @@ export function registerWordCardsUI(): void {
   }
 }
 
+function getLibraryViews(win: any): any[] {
+  for (const candidate of [win, win?.wrappedJSObject]) {
+    try {
+      const views = candidate?.ZoteroPane?.libraryViews;
+      if (views && typeof views.length === "number") return Array.from(views);
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return [];
+}
+
 /**
- * Inject the library toolbar button and the Tools-menu item into one main
- * window. Each injection is idempotent by its own element id, and a missing
- * anchor skips that one entry with a log rather than breaking the others
- * (or startup).
+ * Inject the Tools-menu item and library toolbar entry for one main window.
+ *
+ * Zotero 11 may call onMainWindowLoad before any LibraryView exists, and a
+ * window can own several library views (tabs) with suffixed DOM ids. When
+ * views are present they are the source of truth (one button per toolbar);
+ * otherwise (Zotero 10, or a window with no library view yet) fall back to the
+ * document-level toolbar used before the multi-library-tab API existed.
  */
 export function registerWordCardsUIForWindow(win: any): void {
   try {
@@ -98,11 +121,16 @@ export function registerWordCardsUIForWindow(win: any): void {
     const existing = tracked.find((t) => t.win === win);
     const entry: TrackedWindow = existing ?? { win, button: null, toolsItem: null };
 
-    if (!doc.getElementById(BUTTON_ID)) {
-      entry.button = injectLibraryToolbarButton(win, doc) ?? entry.button;
-    }
     if (!doc.getElementById(TOOLS_MENUITEM_ID)) {
       entry.toolsItem = injectToolsMenuItem(win, doc) ?? entry.toolsItem;
+    }
+    const views = getLibraryViews(win);
+    if (views.length > 0) {
+      for (const view of views) registerWordCardsUIForLibraryView(win, view);
+    } else if (!doc.getElementById(BUTTON_ID)) {
+      entry.button =
+        injectLibraryToolbarButton(win, doc, resolveToolbar(doc), BUTTON_ID) ??
+        entry.button;
     }
     if ((entry.button || entry.toolsItem) && !existing) tracked.push(entry);
   } catch (e) {
@@ -111,15 +139,111 @@ export function registerWordCardsUIForWindow(win: any): void {
 }
 
 /**
- * Build and append the library toolbar button. Returns the element, or null
- * when no toolbar anchor exists (logged, non-fatal).
+ * Register the word-cards button for one Zotero 11+ library view
+ * (hooks.onLibraryViewLoad). Idempotent per view; the primary view keeps the
+ * historical base id, secondary tabs get a tab-scoped id so
+ * document.getElementById never confuses the two.
+ */
+export function registerWordCardsUIForLibraryView(
+  win: any,
+  view: any,
+): void {
+  try {
+    if (!win || !view) return;
+    const trackedButton = viewButtons.get(view);
+    if (trackedButton && trackedButton.button?.isConnected !== false) return;
+    const toolbar = resolveViewToolbar(view);
+    if (!toolbar) {
+      safeDebug(
+        "[Z-Transplit] wordCards: no toolbar anchor in library view — button skipped",
+      );
+      return;
+    }
+    const doc: Document = view.ownerDocument || win.document;
+    const id = viewButtonID(win, view);
+    const existing = findButtonById(toolbar, id);
+    if (existing) {
+      viewButtons.set(view, { win, button: existing });
+      return;
+    }
+    const button = injectLibraryToolbarButton(win, doc, toolbar, id);
+    if (button) viewButtons.set(view, { win, button });
+  } catch (e) {
+    safeDebug("[Z-Transplit] wordCards: library view injection failed: " + e);
+  }
+}
+
+/** Revoke the word-cards button belonging to one library view. */
+export function unregisterWordCardsUIForLibraryView(view: any): void {
+  const entry = viewButtons.get(view);
+  if (!entry) return;
+  try {
+    entry.button?.remove();
+  } catch {
+    /* best-effort */
+  }
+  viewButtons.delete(view);
+}
+
+function viewButtonID(win: any, view: any): string {
+  let primary: any = null;
+  try {
+    primary = win?.ZoteroPane?.primaryLibraryView ?? getLibraryViews(win)[0] ?? null;
+  } catch {
+    primary = null;
+  }
+  if (!primary || primary === view) return BUTTON_ID;
+  const tabID = view?.tabID;
+  return tabID ? `${BUTTON_ID}-${tabID}` : BUTTON_ID;
+}
+
+function findButtonById(toolbar: any, id: string): any | null {
+  try {
+    for (const child of Array.from(toolbar?.children ?? []) as any[]) {
+      if (child?.id === id) return child;
+    }
+  } catch {
+    /* fall through to querySelector */
+  }
+  try {
+    return toolbar?.querySelector?.(`[id="${id}"]`) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveViewToolbar(view: any): Element | null {
+  try {
+    if (typeof view?.getElement === "function") {
+      const el = view.getElement("zotero-items-toolbar");
+      if (el) return el;
+    }
+  } catch {
+    /* fall through */
+  }
+  try {
+    return (
+      view?.querySelector?.(
+        "#zotero-items-toolbar, [id^='zotero-items-toolbar-']",
+      ) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build and append the library toolbar button into a specific toolbar.
+ * Returns the element, or null when no toolbar anchor exists (logged,
+ * non-fatal).
  */
 function injectLibraryToolbarButton(
   win: any,
   doc: Document,
+  toolbar: Element | null,
+  id: string,
 ): any | null {
   try {
-    const toolbar = resolveToolbar(doc);
     if (!toolbar) {
       safeDebug(
         "[Z-Transplit] wordCards: no library toolbar anchor found — library button skipped",
@@ -128,7 +252,7 @@ function injectLibraryToolbarButton(
     }
 
     const button = doc.createXULElement("toolbarbutton");
-    button.id = BUTTON_ID;
+    button.id = id;
     button.className = "zotero-tb-button";
     button.setAttribute("tooltiptext", getString("wordcards-toolbar-tooltip"));
     // currentColor stroke icons pick the toolbar's colour up via the image's
@@ -208,6 +332,15 @@ export function unregisterWordCardsUIForWindow(win: any): void {
     }
     tracked.splice(i, 1);
   }
+  for (const [view, entry] of Array.from(viewButtons.entries())) {
+    if (entry.win !== win) continue;
+    try {
+      entry.button?.remove();
+    } catch {
+      /* best-effort */
+    }
+    viewButtons.delete(view);
+  }
 }
 
 /** Revoke everything: reader listener, all injected entries, and an open tab. */
@@ -229,6 +362,14 @@ export function unregisterWordCardsUI(): void {
         /* best-effort */
       }
     }
+  }
+  for (const [view, entry] of Array.from(viewButtons.entries())) {
+    try {
+      entry.button?.remove();
+    } catch {
+      /* best-effort */
+    }
+    viewButtons.delete(view);
   }
   // Closing the tab fires its onClose, which tears the DOM down.
   void import("../ui/wordCardsTab").then((mod) => mod.closeWordCardsTab());

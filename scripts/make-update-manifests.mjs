@@ -49,7 +49,7 @@ const manifest = {
           update_link: `${repo}/releases/download/v${version}/${xpiName}.xpi`,
           update_hash: `sha512:${sha512}`,
           applications: {
-            zotero: { strict_min_version: "10.0", strict_max_version: "10.*" },
+            zotero: { strict_min_version: "10.0", strict_max_version: "11.*" },
           },
         },
       ],

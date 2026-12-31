@@ -11,13 +11,13 @@
 [![Release](https://img.shields.io/github/v/release/Liozhang/z-transplit?color=blue&logo=github)](https://github.com/Liozhang/z-transplit/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/Liozhang/z-transplit/total?color=orange)](https://github.com/Liozhang/z-transplit/releases)
-[![Zotero 10](https://img.shields.io/badge/Zotero-10-CC6633.svg)](https://www.zotero.org/)
+[![Zotero 10/11](https://img.shields.io/badge/Zotero-10%2F11-CC6633.svg)](https://www.zotero.org/)
 
 **划词翻译 · PDF 保排版全文翻译 · 分屏对照 · 双语对照 · 仅译文 · 朗读 —— 一站式 Zotero 文献翻译插件。**
 
-Z-Transplit 是一个面向 Zotero 10 的独立插件，围绕「读外文文献」提供一整套翻译能力：
+Z-Transplit 是一个面向 Zotero 10 与 11 的独立插件，围绕「读外文文献」提供一整套翻译能力：
 阅读器划词即时翻译、PDF 保排版全文翻译并生成译文附件、同标签页左右分屏对照、
-Zotero 10 阅读模式的上下双语对照与仅译文模式，以及跨会话的翻译缓存和句级朗读。
+Zotero 10/11 阅读模式的上下双语对照与仅译文模式，以及跨会话的翻译缓存和句级朗读。
 
 界面全部用 Zotero 原生 XUL/HTML 构建，不引入 React，也没有 iframe 桥。
 
@@ -73,9 +73,9 @@ Zotero 10 阅读模式的上下双语对照与仅译文模式，以及跨会话�
 - 一个条目只开一个分屏：条目下同时有原文和译文时只解析一个源文件，右侧取最新译文
 - 翻译进行中，右键菜单会出现「取消正在进行的翻译」
 
-### 4. 上下对照双语阅读（Zotero 10）
+### 4. 上下对照双语阅读（Zotero 10/11）
 
-阅读器右侧「翻译」面板中开启「双语阅读」：Zotero 10 的 SDT 阅读模式把 PDF 重排为结构化文本，
+阅读器右侧「翻译」面板中开启「双语阅读」：Zotero 10/11 的 SDT 阅读模式把 PDF 重排为结构化文本，
 每段原文下方插入译文块；视口懒翻译，滚到哪译到哪，进度实时显示 `3/12 段已译`。
 「上下对照」「仅译文」两个按钮也可以在会话开启前直接点击，一键以该模式启动；
 所选模式会被记住，下次开启自动沿用。没有被自动翻译的段落（晚渲染的块、列表、表格）
@@ -100,7 +100,7 @@ Zotero 10 阅读模式的上下双语对照与仅译文模式，以及跨会话�
 
 ![仅译文](docs/screenshots/zh-CN/translation-only.png)
 
-> 双语对照 / 仅译文基于 Zotero 10 的阅读模式；其余功能（划词、全文翻译、分屏、
+> 双语对照 / 仅译文基于 Zotero 10/11 的阅读模式；其余功能（划词、全文翻译、分屏、
 > 朗读）在整个支持范围内均可用。
 
 ### 6. 朗读
@@ -185,7 +185,7 @@ Zotero 的阅读器可打开 PDF、EPUB 与网页快照三类附件，其余附�
 - **PDF**：全部功能（划词翻译、全文翻译、分屏对照、双语交错、仅译文、朗读）。
 - **网页快照**：仅阅读器「翻译」面板中的划词翻译。Zotero 的划词弹窗事件在
   所有阅读器类型上都携带选中的文本，因此这条路径可用；双语会话、朗读与
-  分屏依赖 Zotero 10 的结构化阅读模式与 pdf.js 内部接口，是 PDF 专属，
+  分屏依赖 Zotero 10/11 的结构化阅读模式与 pdf.js 内部接口，是 PDF 专属，
   快照条目下面板只呈现划词翻译，不呈现这些功能。
 - **EPUB 及其他类型**：不提供服务。「翻译」面板、阅读器工具栏按钮与阅读器
   右键子菜单均不出现，而不是出现之后点击才失败。

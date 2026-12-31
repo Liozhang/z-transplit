@@ -67,13 +67,26 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
   // even if the bundle (or its hooks) fails to start.
   registerPreferences(id, rootURI);
 
-  const ctx = { rootURI };
+  // Zotero 10 and 11 both expose `Localization` to the bootstrap scope, but
+  // the plugin bundle runs in its own plain scope. Zotero 11 removed
+  // `Zotero.getGlobal()`, so hand the constructor over explicitly instead of
+  // asking Zotero for it from inside the bundle (see src/utils/locale.ts).
+  const ctx = { rootURI, Localization };
   ctx._globalThis = ctx;
 
-  Services.scriptloader.loadSubScript(
-    `${rootURI}/content/scripts/ztransplit.js`,
-    ctx,
-  );
+  // Zotero 11 refuses jar:/file: script loads unless allowUnsafeURL is set
+  // (the platform's extension loader uses the same option for bootstrap.js).
+  // Keep a legacy fallback for hosts without loadSubScriptWithOptions.
+  const bundleURI = `${rootURI}/content/scripts/ztransplit.js`;
+  if (typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
+    Services.scriptloader.loadSubScriptWithOptions(bundleURI, {
+      target: ctx,
+      ignoreCache: false,
+      allowUnsafeURL: true,
+    });
+  } else {
+    Services.scriptloader.loadSubScript(bundleURI, ctx);
+  }
   await Zotero.ZTransplit.hooks.onStartup();
 }
 
@@ -83,6 +96,17 @@ async function onMainWindowLoad({ window }, reason) {
 
 async function onMainWindowUnload({ window }, reason) {
   await Zotero.ZTransplit?.hooks.onMainWindowUnload(window);
+}
+
+// Zotero 11+ hooks: a window can own several library views (library tabs), and
+// onMainWindowLoad runs before any of them exists. Optional hooks: Zotero 10
+// simply never calls them, so keeping them here is backward compatible.
+async function onLibraryViewLoad({ window, libraryView }, reason) {
+  await Zotero.ZTransplit?.hooks.onLibraryViewLoad(window, libraryView);
+}
+
+async function onLibraryViewUnload({ window, libraryView }, reason) {
+  await Zotero.ZTransplit?.hooks.onLibraryViewUnload(window, libraryView);
 }
 
 async function shutdown({ id, version, resourceURI, rootURI }, reason) {

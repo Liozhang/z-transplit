@@ -172,8 +172,18 @@ export class LazyTranslateQueue {
       if (topCandidate) this.topVisible = topCandidate.refPath;
       this.pump();
     } catch (e) {
-      // The view may be mid-teardown — the next tick retries or stop() clears.
-      safeDebug("[Z-Transplit] lazyQueue poll: " + e);
+      // Zotero 11 (Gecko 153) throws "can't access dead object" once the SDT
+      // view has been torn down, instead of returning isConnected === false.
+      // Treat any inaccessible document/node as view death: without this the
+      // chrome-window interval keeps firing forever and onStopped never clears
+      // the launcher's active session.
+      this.stop();
+      try {
+        this.options.onStopped?.();
+      } catch {
+        /* session owner callback must not break the timer cleanup */
+      }
+      safeDebug("[Z-Transplit] lazyQueue poll stopped: " + e);
     }
   }
 

@@ -155,6 +155,40 @@ async function onMainWindowUnload(window: any) {
   }
 }
 
+/**
+ * Zotero 11+ library-view lifecycle. One window can own several library tabs,
+ * each with its own toolbar DOM; onMainWindowLoad runs before any library view
+ * exists, so the word-cards toolbar button must be injected per view here.
+ * Zotero 10 never calls these hooks.
+ */
+async function onLibraryViewLoad(window: any, libraryView: any) {
+  try {
+    const mod = await import("./modules/registerItemTreeMenu");
+    mod.registerItemTreeMenuForWindow(window);
+  } catch {
+    /* best-effort */
+  }
+  try {
+    const mod = await import("./modules/registerWordCardsUI");
+    mod.registerWordCardsUIForLibraryView(window, libraryView);
+  } catch (e) {
+    safeDebug(
+      `[Z-Transplit] ./modules/registerWordCardsUI unavailable on library view load: ${toErrorMessage(e)}`,
+    );
+  }
+}
+
+async function onLibraryViewUnload(window: any, libraryView: any) {
+  try {
+    const mod = await import("./modules/registerWordCardsUI");
+    mod.unregisterWordCardsUIForLibraryView(libraryView);
+  } catch (e) {
+    safeDebug(
+      `[Z-Transplit] ./modules/registerWordCardsUI unavailable on library view unload: ${toErrorMessage(e)}`,
+    );
+  }
+}
+
 async function onShutdown() {
   _globalThis.addon.data.alive = false;
   // Revoke the item-pane section. Zotero also auto-removes sections carrying
@@ -226,5 +260,7 @@ export default {
   onStartup,
   onMainWindowLoad,
   onMainWindowUnload,
+  onLibraryViewLoad,
+  onLibraryViewUnload,
   onShutdown,
 };

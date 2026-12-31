@@ -122,6 +122,36 @@ describe("LazyTranslateQueue poll timer ownership", () => {
     expect(queue.isStopped()).toBe(true);
   });
 
+  it("self-stops once when touching the torn-down view throws (Zotero 11 dead object)", () => {
+    const clearInterval = vi.fn();
+    const setInterval = vi.fn((_poll: () => void) => 42);
+    const onStopped = vi.fn();
+    const deadDoc = {
+      get defaultView(): any {
+        throw new Error("can't access dead object");
+      },
+    };
+    const queue = makeQueue(
+      new Map([["1", { text: "a", placeholder: makeEl(true) }]]),
+      {
+        timerWindow: { setInterval, clearInterval },
+        onStopped,
+      },
+      deadDoc,
+    );
+    queue.start();
+    const poll = setInterval.mock.calls[0][0];
+    expect(() => poll()).not.toThrow();
+    expect(queue.isStopped()).toBe(true);
+    expect(clearInterval).toHaveBeenCalledWith(42);
+    expect(onStopped).toHaveBeenCalledTimes(1);
+
+    // Later ticks are no-ops (the interval is cleared, and a manual extra call
+    // must not notify the session owner twice).
+    poll();
+    expect(onStopped).toHaveBeenCalledTimes(1);
+  });
+
   it("does not fire onStopped on an intentional stop()", () => {
     const onStopped = vi.fn();
     const queue = makeQueue(new Map([["1", { text: "a", placeholder: makeEl(true) }]]), {

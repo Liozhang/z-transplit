@@ -86,19 +86,31 @@ export class ReaderPane implements ReaderPaneAdapter {
     this.ready = true;
   }
 
-  /** Wait for the <browser> to finish loading reader.html. */
-  private waitForBrowserLoad(browser: any): Promise<void> {
-    return new Promise((resolve) => {
-      if (browser.contentDocument?.readyState === "complete") {
-        resolve();
-        return;
+  /**
+   * Wait for the <browser> to finish loading reader.html.
+   *
+   * A freshly-created remote <browser> starts on about:blank, which is already
+   * `readyState === "complete"` and can therefore fire `load` before the
+   * resource://zotero/reader/reader.html document is in place (observed on
+   * Zotero 11 / Gecko 153). Calling createReader on that blank document throws
+   * `wrappedWin.createReader is not a function`. Require the target document
+   * URL as well as readiness before attaching.
+   */
+  private async waitForBrowserLoad(browser: any, timeoutMs = 15000): Promise<void> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      try {
+        const doc = browser?.contentDocument;
+        const href = String(doc?.location?.href || "");
+        if (href.includes("reader.html") && doc?.readyState === "complete") {
+          return;
+        }
+      } catch {
+        /* contentDocument can be unavailable mid-navigation — keep polling */
       }
-      const listener = () => {
-        browser.removeEventListener("load", listener, true);
-        resolve();
-      };
-      browser.addEventListener("load", listener, true);
-    });
+      await (Zotero as any).Promise.delay(50);
+    }
+    throw new Error(getString("splitview-error-reader-timeout"));
   }
 
   /**
